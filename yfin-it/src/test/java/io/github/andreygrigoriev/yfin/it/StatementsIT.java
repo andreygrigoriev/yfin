@@ -33,8 +33,9 @@ class StatementsIT {
 
         assertThat(s.periods()).hasSizeGreaterThanOrEqualTo(3);
         assertThat(s.periods()).isSortedAccordingTo((a, b) -> b.compareTo(a));
-        assertThat(s.get(LineItem.TOTAL_REVENUE)).isNotEmpty();
-        assertThat(s.value(LineItem.TOTAL_REVENUE, s.periods().getFirst())).isGreaterThan(1e10);
+        // Yahoo stopped serving TotalRevenue (OperatingRevenue still comes); NetIncome is stable.
+        assertThat(s.get(LineItem.NET_INCOME)).isNotEmpty();
+        assertThat(s.value(LineItem.NET_INCOME, s.periods().getFirst())).isGreaterThan(1e10);
     }
 
     @Test
