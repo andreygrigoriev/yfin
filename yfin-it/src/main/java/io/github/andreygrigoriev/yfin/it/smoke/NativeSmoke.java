@@ -59,7 +59,7 @@ public final class NativeSmoke {
             check(out, failures, "statements", () -> {
                 FinancialStatement s = ticker.incomeStatement(Frequency.ANNUAL);
                 require(!s.periods().isEmpty(), "no periods");
-                require(!s.get(LineItem.TOTAL_REVENUE).isEmpty(), "no TotalRevenue");
+                require(!s.get(LineItem.NET_INCOME).isEmpty(), "no NetIncome");
                 return "periods=" + s.periods().size() + " lineItems="
                         + s.lineItems().size();
             });
