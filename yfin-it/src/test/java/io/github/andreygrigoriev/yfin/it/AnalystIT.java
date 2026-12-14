@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import io.github.andreygrigoriev.yfin.Ticker;
 import io.github.andreygrigoriev.yfin.YFinance;
+import io.github.andreygrigoriev.yfin.model.EpsMethodology;
 import io.github.andreygrigoriev.yfin.model.PriceTargets;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -47,6 +48,24 @@ class AnalystIT {
         assertThat(t.epsTrend()).isNotEmpty();
         assertThat(t.epsRevisions()).isNotEmpty();
         assertThat(t.growthEstimates()).isNotEmpty();
+    }
+
+    @Test
+    void estimatesPerEpsMethodology() {
+        Ticker t = yf.ticker("MSFT");
+
+        for (EpsMethodology m : EpsMethodology.values()) {
+            assertThat(t.earningsEstimate(m))
+                    .isNotEmpty()
+                    .allSatisfy(e -> assertThat(e.methodology()).isEqualTo(m));
+            assertThat(t.earningsHistory(m))
+                    .isNotEmpty()
+                    .allSatisfy(e -> assertThat(e.methodology()).isEqualTo(m));
+            assertThat(t.epsTrend(m)).isNotEmpty();
+            assertThat(t.epsRevisions(m)).isNotEmpty();
+        }
+        assertThat(t.earningsEstimate())
+                .allSatisfy(e -> assertThat(e.methodology()).isNotNull());
     }
 
     @Test

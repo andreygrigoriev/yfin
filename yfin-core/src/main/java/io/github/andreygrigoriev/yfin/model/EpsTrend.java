@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
  * @param sixtyDaysAgo mean estimate 60 days ago
  * @param ninetyDaysAgo mean estimate 90 days ago
  * @param currency currency of the estimates
+ * @param methodology EPS methodology of the figures: the one requested, else the ticker's default
+ *     as Yahoo reports it; {@code null} when Yahoo does not say
  */
 public record EpsTrend(
         @Nullable String period,
@@ -24,4 +26,5 @@ public record EpsTrend(
         @Nullable Double thirtyDaysAgo,
         @Nullable Double sixtyDaysAgo,
         @Nullable Double ninetyDaysAgo,
-        @Nullable String currency) {}
+        @Nullable String currency,
+        @Nullable EpsMethodology methodology) {}

@@ -27,6 +27,7 @@ import io.github.andreygrigoriev.yfin.model.Dividend;
 import io.github.andreygrigoriev.yfin.model.EarningsDate;
 import io.github.andreygrigoriev.yfin.model.EarningsEstimate;
 import io.github.andreygrigoriev.yfin.model.EarningsHistoryEntry;
+import io.github.andreygrigoriev.yfin.model.EpsMethodology;
 import io.github.andreygrigoriev.yfin.model.EpsRevisions;
 import io.github.andreygrigoriev.yfin.model.EpsTrend;
 import io.github.andreygrigoriev.yfin.model.FinancialStatement;
@@ -256,9 +257,17 @@ public final class Ticker {
         return AnalystMapper.priceTargets(module(QuoteSummaryModule.FINANCIAL_DATA));
     }
 
-    /** EPS estimates for the current and next quarter and fiscal year; empty when Yahoo has none. */
+    /**
+     * EPS estimates for the current and next quarter and fiscal year, in the ticker's default EPS
+     * methodology; empty when Yahoo has none.
+     */
     public List<EarningsEstimate> earningsEstimate() {
-        return AnalystMapper.earningsEstimate(module(QuoteSummaryModule.EARNINGS_TREND));
+        return AnalystMapper.earningsEstimate(module(QuoteSummaryModule.EARNINGS_TREND), null);
+    }
+
+    /** {@link #earningsEstimate()} in the given EPS methodology. */
+    public List<EarningsEstimate> earningsEstimate(EpsMethodology methodology) {
+        return AnalystMapper.earningsEstimate(earningsTrend(methodology), methodology);
     }
 
     /** Revenue estimates for the current and next quarter and fiscal year; empty when Yahoo has none. */
@@ -266,19 +275,44 @@ public final class Ticker {
         return AnalystMapper.revenueEstimate(module(QuoteSummaryModule.EARNINGS_TREND));
     }
 
-    /** Reported versus estimated EPS for the last four quarters, oldest first; empty when Yahoo has none. */
+    /**
+     * Reported versus estimated EPS for the last four quarters, oldest first, in the ticker's default
+     * EPS methodology; empty when Yahoo has none.
+     */
     public List<EarningsHistoryEntry> earningsHistory() {
-        return AnalystMapper.earningsHistory(module(QuoteSummaryModule.EARNINGS_HISTORY));
+        return AnalystMapper.earningsHistory(module(QuoteSummaryModule.EARNINGS_HISTORY), null);
     }
 
-    /** How the mean EPS estimates moved over the last 90 days; empty when Yahoo has none. */
+    /** {@link #earningsHistory()} in the given EPS methodology. */
+    public List<EarningsHistoryEntry> earningsHistory(EpsMethodology methodology) {
+        Objects.requireNonNull(methodology, "methodology");
+        return AnalystMapper.earningsHistory(module(AnalystMapper.earningsHistoryModule(methodology)), methodology);
+    }
+
+    /**
+     * How the mean EPS estimates moved over the last 90 days, in the ticker's default EPS
+     * methodology; empty when Yahoo has none.
+     */
     public List<EpsTrend> epsTrend() {
-        return AnalystMapper.epsTrend(module(QuoteSummaryModule.EARNINGS_TREND));
+        return AnalystMapper.epsTrend(module(QuoteSummaryModule.EARNINGS_TREND), null);
     }
 
-    /** Upward and downward EPS estimate revisions; empty when Yahoo has none. */
+    /** {@link #epsTrend()} in the given EPS methodology. */
+    public List<EpsTrend> epsTrend(EpsMethodology methodology) {
+        return AnalystMapper.epsTrend(earningsTrend(methodology), methodology);
+    }
+
+    /**
+     * Upward and downward EPS estimate revisions, in the ticker's default EPS methodology; empty when
+     * Yahoo has none.
+     */
     public List<EpsRevisions> epsRevisions() {
-        return AnalystMapper.epsRevisions(module(QuoteSummaryModule.EARNINGS_TREND));
+        return AnalystMapper.epsRevisions(module(QuoteSummaryModule.EARNINGS_TREND), null);
+    }
+
+    /** {@link #epsRevisions()} in the given EPS methodology. */
+    public List<EpsRevisions> epsRevisions(EpsMethodology methodology) {
+        return AnalystMapper.epsRevisions(earningsTrend(methodology), methodology);
     }
 
     /**
@@ -464,6 +498,11 @@ public final class Ticker {
     /** One {@code quoteSummary} module, or {@code null} when Yahoo has no data for it. */
     private @Nullable JsonNode module(QuoteSummaryModule module) {
         return quoteSummaryEndpoint().fetch(symbol, List.of(module)).get(module);
+    }
+
+    private @Nullable JsonNode earningsTrend(EpsMethodology methodology) {
+        Objects.requireNonNull(methodology, "methodology");
+        return module(AnalystMapper.earningsTrendModule(methodology));
     }
 
     private FinancialStatement statement(StatementKeys statement, Frequency frequency) {

@@ -14,6 +14,8 @@ import org.jspecify.annotations.Nullable;
  * @param epsDifference {@code epsActual - epsEstimate}
  * @param surprisePercent {@code epsDifference / epsEstimate} ({@code 0.045} = 4.5% beat)
  * @param currency currency of the EPS figures
+ * @param methodology EPS methodology of the figures: the one requested, else the ticker's default
+ *     as Yahoo reports it; {@code null} when Yahoo does not say
  */
 public record EarningsHistoryEntry(
         @Nullable LocalDate quarter,
@@ -22,4 +24,5 @@ public record EarningsHistoryEntry(
         @Nullable Double epsActual,
         @Nullable Double epsDifference,
         @Nullable Double surprisePercent,
-        @Nullable String currency) {}
+        @Nullable String currency,
+        @Nullable EpsMethodology methodology) {}

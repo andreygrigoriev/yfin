@@ -266,6 +266,7 @@ List<InsiderTransaction> insiders = msft.insiderTransactions();
 List<Recommendation> recommendations = msft.recommendations();
 Optional<PriceTargets> targets = msft.analystPriceTargets();
 List<EarningsEstimate> estimates = msft.earningsEstimate();
+List<EarningsHistoryEntry> gaapHistory = msft.earningsHistory(EpsMethodology.GAAP);
 List<UpgradeDowngrade> changes = msft.upgradesDowngrades();
 
 List<EarningsDate> earnings = msft.earningsDates(12);
@@ -490,6 +491,7 @@ t.incomeStatement(Frequency.QUARTERLY);
 | `insider_transactions`, `insider_purchases`, `insider_roster_holders` | `insiderTransactions()`, `insiderPurchases()`, `insiderRosterHolders()` |
 | `recommendations`, `recommendations_summary`, `upgrades_downgrades` | `recommendations()`, `recommendationsSummary()`, `upgradesDowngrades()` |
 | `analyst_price_targets`, `earnings_estimate`, `revenue_estimate`, `earnings_history`, `eps_trend`, `eps_revisions`, `growth_estimates` | `analystPriceTargets()`, `earningsEstimate()`, `revenueEstimate()`, `earningsHistory()`, `epsTrend()`, `epsRevisions()`, `growthEstimates()` |
+| `get_earnings_estimate(methodology=)`, `get_earnings_history(methodology=)`, `get_eps_trend(methodology=)`, `get_eps_revisions(methodology=)` | `earningsEstimate(EpsMethodology)`, `earningsHistory(EpsMethodology)`, `epsTrend(EpsMethodology)`, `epsRevisions(EpsMethodology)`; the `methodology` column is the records' `methodology()` |
 | `calendar`, `sustainability` | `calendar()`, `sustainability()` |
 | `income_stmt` / `quarterly_income_stmt` / `ttm_income_stmt` | `incomeStatement(Frequency.ANNUAL / QUARTERLY / TRAILING)` |
 | `balance_sheet`, `cash_flow` (+ quarterly/ttm) | `balanceSheet(Frequency)`, `cashFlow(Frequency)` |
@@ -542,6 +544,7 @@ t.incomeStatement(Frequency.QUARTERLY);
 | earnings dates source | Yahoo's `sp_earnings` visualization JSON, not the HTML scrape of the calendar page. |
 | unknown symbol on statements | empty `FinancialStatement`, not an exception. Yahoo answers the same way as for ETFs. |
 | `fundsData()` on a non-fund | `Optional.empty()` instead of an exception |
+| EPS `methodology` column for an unrecognized `defaultMethodology` | `methodology()` is `null`. yfinance passes Yahoo's string through. |
 
 </details>
 
