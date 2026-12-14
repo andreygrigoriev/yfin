@@ -26,7 +26,8 @@ import org.slf4j.LoggerFactory;
  * yfinance's {@code _fix_prices_sudden_change}: finds ranges of bars whose prices jump by a given
  * factor against their neighbours and scales them back. Used with the currency subunit factor
  * (100, or 1000 for KWF) for unit switches and with a split ratio for missing split adjustments.
- * Works on the table sorted newest first, like yfinance.
+ * Works on the table sorted newest first, like yfinance. Whole-row ranges must be confirmed by
+ * volume ({@link VolumeCheck}), as in yfinance 1.8.0.
  */
 final class SuddenChange {
 
@@ -128,6 +129,10 @@ final class SuddenChange {
                 fUp[i][j] = x[i][j] > threshold;
             }
         }
+        // from the signals before screening, which delimit the volume denoising blocks
+        double volThreshold = individually
+                ? Double.NaN
+                : VolumeCheck.threshold(vol, column(fUp, 0), column(fDown, 0), splitMax, interval, notDaily);
         double[] oneD = new double[n];
         for (int i = 0; i < n; i++) {
             oneD[i] = Stats.round(denoised[i], 3);
@@ -159,7 +164,7 @@ final class SuddenChange {
             }
         }
 
-        Integer idxRevLatestActive = idxLatestActive == null ? null : df.size() - 1 - idxLatestActive;
+        Integer idxRevLatestActive = idxLatestActive == null ? null : n - 1 - idxLatestActive;
         boolean suspendedMidway = appearsSuspended && idxLatestActive != null && idxLatestActive >= firstRow(f);
         RangeFinder finder =
                 new RangeFinder(df2, split, startMin, suspendedMidway, idxLatestActive, idxRevLatestActive);
@@ -168,7 +173,16 @@ final class SuddenChange {
         boolean anyMLt1 = individually
                 ? repairColumns(df2, vol, signals, finder, correctVolume, repairedHere, symbol)
                 : repairRanges(
-                        df2, vol, signals, finder, correctVolume, correctDividend, repairedHere, symbol, unitSwitch);
+                        df2,
+                        vol,
+                        signals,
+                        finder,
+                        volThreshold,
+                        correctVolume,
+                        correctDividend,
+                        repairedHere,
+                        symbol,
+                        unitSwitch);
 
         if (unitSwitch && anyMLt1 && ctx.currencyRepaired()) {
             // the switch was repaired in favour of the major unit, which currency standardisation already did
@@ -532,6 +546,7 @@ final class SuddenChange {
             double[] vol,
             Signals signals,
             RangeFinder finder,
+            double volThreshold,
             boolean correctVolume,
             boolean correctDividend,
             boolean[] repairedHere,
@@ -541,7 +556,13 @@ final class SuddenChange {
         double split = finder.split();
         double splitRcp = 1.0 / split;
         boolean anyMLt1 = false;
-        List<Range> ranges = finder.find(signals, 0);
+        List<Range> found = finder.find(signals, 0);
+        List<Range> ranges = VolumeCheck.confirmed(
+                vol, found, column(signals.up(), 0), column(signals.down(), 0), volThreshold, unitSwitch);
+        if (ranges.size() < found.size()) {
+            LOG.debug(
+                    "{}: volume does not confirm {} of {} ranges", symbol, found.size() - ranges.size(), found.size());
+        }
         for (Range r : ranges) {
             double m = r.applySplit() ? split : splitRcp;
             double mRcp = r.applySplit() ? splitRcp : split;
@@ -716,7 +737,7 @@ final class SuddenChange {
         return Stats.std(kept, 0) / Stats.mean(kept);
     }
 
-    private static double scaleForInterval(double pct, Interval interval, boolean notDaily) {
+    static double scaleForInterval(double pct, Interval interval, boolean notDaily) {
         if (notDaily) {
             pct *= 3;
             if (interval == Interval.ONE_MONTH || interval == Interval.THREE_MONTHS) {
