@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.IsoFields;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -360,7 +361,13 @@ final class ChartMapper {
     static boolean sameInterval(ZonedDateTime first, ZonedDateTime second, Interval interval) {
         return switch (interval) {
             case ONE_DAY -> first.toLocalDate().equals(second.toLocalDate());
-            case ONE_WEEK -> Duration.between(first, second).toDays() < 7;
+            // the same ISO week, not 7 days apart: after a Monday holiday the week's first bar is
+            // on Tuesday, and next Monday's live bar is under 7 days later (yfinance 1.8.0)
+            case ONE_WEEK ->
+                !second.isBefore(first)
+                        && first.get(IsoFields.WEEK_BASED_YEAR) == second.get(IsoFields.WEEK_BASED_YEAR)
+                        && first.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+                                == second.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
             case FIVE_DAYS -> Duration.between(first, second).compareTo(Duration.ofDays(5)) < 0;
             case ONE_MONTH -> first.getYear() == second.getYear() && first.getMonth() == second.getMonth();
             case THREE_MONTHS -> {

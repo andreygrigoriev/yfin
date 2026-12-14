@@ -13,10 +13,13 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Repairs that need finer-grained data (yfinance tests these against live Yahoo data): sporadic
@@ -245,5 +248,39 @@ class PriceRepairTest {
 
     private static org.assertj.core.data.Offset<Double> within(double v) {
         return org.assertj.core.data.Offset.offset(Math.abs(v) * 1e-9);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Interval.class,
+            names = {"ONE_HOUR", "SIXTY_MINUTES"})
+    void hourlyBarsReconstructedFromThirtyMinuteData(Interval interval) {
+        // 60m is a synonym of 1h (yfinance 1.8.0); both rebuild a bar from 30m data
+        ZonedDateTime[] times = new ZonedDateTime[21];
+        for (int i = 0; i < times.length; i++) {
+            times[i] = LocalDate.of(2024, 8, 26 + i / 7)
+                    .atTime(9, 30)
+                    .plusHours(i % 7)
+                    .atZone(NY);
+        }
+        Frame hourly = new Frame(times, false);
+        for (int i = 0; i < times.length; i++) {
+            for (Col c : Frame.PRICES) {
+                hourly.set(c, i, 10 + 0.01 * (i % 5));
+            }
+            hourly.set(Col.VOLUME, i, 1000);
+        }
+        for (Col c : Frame.PRICES) {
+            hourly.set(c, 10, Double.NaN);
+        }
+        hourly.set(Col.VOLUME, 10, 0);
+        RepairContext.FinerHistory finer = (sub, start, end, prepost, outer) -> {
+            fetched.add(sub);
+            return new Frame(new ZonedDateTime[0], false);
+        };
+
+        Zeroes.fix(hourly, interval, false, new RepairContext("CALM", NY, "USD", null, CLOCK, finer, null));
+
+        assertThat(fetched).isNotEmpty().containsOnly(Interval.THIRTY_MINUTES);
     }
 }

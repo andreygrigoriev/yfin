@@ -57,6 +57,7 @@ final class Reconstruct {
         NEXT.put(Interval.ONE_WEEK, Interval.ONE_DAY);
         NEXT.put(Interval.ONE_DAY, Interval.ONE_HOUR);
         NEXT.put(Interval.ONE_HOUR, Interval.THIRTY_MINUTES);
+        NEXT.put(Interval.SIXTY_MINUTES, Interval.THIRTY_MINUTES); // a synonym of 1h (yfinance 1.8.0)
         NEXT.put(Interval.THIRTY_MINUTES, Interval.FIFTEEN_MINUTES);
         NEXT.put(Interval.FIFTEEN_MINUTES, Interval.FIVE_MINUTES);
         NEXT.put(Interval.FIVE_MINUTES, Interval.TWO_MINUTES);
