@@ -6,38 +6,77 @@ import static io.github.andreygrigoriev.yfin.internal.http.YahooJson.text;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.andreygrigoriev.yfin.exception.YFDataException;
-import io.github.andreygrigoriev.yfin.internal.endpoint.Uris;
-import io.github.andreygrigoriev.yfin.internal.endpoint.search.SearchEndpoint;
 import io.github.andreygrigoriev.yfin.internal.http.YahooJson;
 import io.github.andreygrigoriev.yfin.internal.http.YahooSession;
 import io.github.andreygrigoriev.yfin.model.NewsItem;
 import io.github.andreygrigoriev.yfin.request.NewsTab;
 import io.github.andreygrigoriev.yfin.spi.HttpRequest;
 import io.github.andreygrigoriev.yfin.spi.HttpResponse;
+import java.net.URI;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * News of one symbol. Primary source is the endpoint yfinance 1.7.0 uses, {@code POST
- * https://finance.yahoo.com/xhr/ncp?queryRef=…&serviceKey=ncp_fin}, whose {@code
- * data.tickerStream.stream} holds the articles (ads are dropped).
+ * News of one symbol, from the GraphQL request behind {@code finance.yahoo.com/quote/<symbol>/news/}
+ * ({@code POST https://nexus-finance-prod.media.yahoo.com/}, operation {@code
+ * FinanceTickerListNews}), as yfinance 1.8.0 makes it after Yahoo retired {@code /xhr/ncp}.
  *
- * <p>As of October 2026 that endpoint answers 404 (yfinance then returns no news). On a 404 the
- * endpoint falls back to the news of {@code /v1/finance/search}, which has no press-release
- * stream: {@link NewsTab#PRESS_RELEASES} then gives an empty list.
+ * <p>Articles come newest first. Yahoo answers {@code AssetError} for items it cannot serve; those
+ * are skipped, and further pages are requested until {@code count} articles are collected or the
+ * stream ends.
  */
 public final class NewsEndpoint {
 
     private static final Logger LOG = LoggerFactory.getLogger(NewsEndpoint.class);
 
-    static final String NCP_URL = "https://finance.yahoo.com/xhr/ncp";
+    static final URI URL = URI.create("https://nexus-finance-prod.media.yahoo.com/");
+
+    static final String LANG = "en-US";
+    static final String REGION = "US";
+
+    /**
+     * yfinance's {@code _NEWS_GRAPHQL_QUERY_}. Assets only resolve when a field takes {@code
+     * $clientContext} ({@code previewUrl}, {@code clickthroughUrl}); otherwise every item is an
+     * {@code AssetError}.
+     */
+    static final String QUERY = """
+            query FinanceTickerListNews($listInput: LightyearListInput!, $clientContext: ClientContext!, \
+            $mlRecsInput: MLRecsInput!, $gqlContext: [GqlContext] = [], $imageResize: [ImageResizeInput!]! = [], \
+            $mlRecsFirst: Int, $after: String) {
+              lightyearList: financeTickerList(list_input: $listInput, cc: $clientContext) {
+                main: mlRecsStream(mlRecsInput: $mlRecsInput, first: $mlRecsFirst, after: $after) {
+                  edges { node { asset(gqlContext: $gqlContext) {
+                    __typename
+                    ... on Story { id: uuid title previewUrl(cc: $clientContext) isPremiumNews \
+            contentAttributes { ...Attrs } finance { ...Tickers } }
+                    ... on Video { id: uuid title previewUrl(cc: $clientContext) contentAttributes { ...Attrs } \
+            finance { ...Tickers } }
+                    ... on Outlink { id: uuid title: headline description displayTime url \
+            provider { displayName url } contentAttributes { thumbnail { ...Image } } }
+                  } } }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
+            fragment Image on Image { url height width resized(resizeInput: $imageResize) \
+            { url height width transformLabel } }
+            fragment Attrs on ContentAttributes {
+              description summary publishTime displayTime isHosted canonicalUrl clickthroughUrl(cc: $clientContext)
+              provider { displayName url } thumbnail { ...Image }
+            }
+            fragment Tickers on Finance { stockTickers { symbol } }
+            """;
+
+    /** GraphQL {@code __typename} of the assets kept, mapped to yfinance's {@code contentType}. */
+    private static final Map<String, String> CONTENT_TYPES =
+            Map.of("Story", "STORY", "Video", "VIDEO", "Outlink", "OUTLINK");
 
     private final YahooSession session;
 
@@ -46,11 +85,12 @@ public final class NewsEndpoint {
     }
 
     /**
-     * Up to {@code count} articles about {@code symbol} from {@code tab}, as Yahoo orders them
-     * (newest first); empty when Yahoo has none.
+     * Up to {@code count} articles about {@code symbol} from {@code tab}, newest first; empty when
+     * Yahoo has none.
      *
      * @throws IllegalArgumentException when {@code count} is not positive
-     * @throws YFDataException when Yahoo Finance is down or the payload is unexpected
+     * @throws YFDataException when Yahoo Finance is down, answers a GraphQL error or the payload is
+     *     unexpected
      */
     public List<NewsItem> news(String symbol, int count, NewsTab tab) {
         Objects.requireNonNull(symbol, "symbol");
@@ -58,85 +98,158 @@ public final class NewsEndpoint {
         if (count < 1) {
             throw new IllegalArgumentException("count must be positive: " + count);
         }
-        var params = new LinkedHashMap<String, String>();
-        params.put("queryRef", tab.queryRef());
-        params.put("serviceKey", "ncp_fin");
-        HttpRequest request = HttpRequest.postJson(Uris.uri(NCP_URL, params), body(symbol, count));
-        LOG.debug("{}: POST {}", symbol, request.uri());
-        HttpResponse response = session.execute(request);
-        if (response.status() == 404) {
-            LOG.debug("{}: news endpoint answered 404, falling back to search", symbol);
-            return tab == NewsTab.PRESS_RELEASES ? List.of() : searchNews(symbol, count);
+        var out = new ArrayList<NewsItem>(count);
+        String after = null;
+        while (out.size() < count) {
+            HttpRequest request = HttpRequest.postJson(URL, body(symbol, tab, count - out.size(), after))
+                    .withHeader("x-yahoo-cg-client-name", "finance");
+            LOG.debug("{}: POST {} ({} articles of {}, after {})", symbol, URL, count - out.size(), tab, after);
+            HttpResponse response = session.execute(request);
+            YahooJson.checkNotDown(response);
+            Page page = parsePage(YahooJson.read(response, null));
+            out.addAll(page.items());
+            // a repeated cursor would request the same page forever
+            if (page.edges() == 0
+                    || !page.hasNext()
+                    || page.cursor() == null
+                    || page.cursor().equals(after)) {
+                break;
+            }
+            after = page.cursor();
         }
-        YahooJson.checkNotDown(response);
-        return parseStream(YahooJson.read(response, null));
+        return List.copyOf(out.size() > count ? out.subList(0, count) : out);
     }
 
-    private List<NewsItem> searchNews(String symbol, int count) {
-        var params = new LinkedHashMap<String, String>();
-        params.put("q", symbol);
-        params.put("quotesCount", "0");
-        params.put("newsCount", Integer.toString(count));
-        params.put("enableFuzzyQuery", "false");
-        HttpRequest request = HttpRequest.get(Uris.uri(SearchEndpoint.URL, params));
-        LOG.debug("{}: GET {}", symbol, request.uri());
-        HttpResponse response = session.execute(request);
-        YahooJson.checkNotDown(response);
-        List<NewsItem> items = parseSearch(YahooJson.read(response, null));
-        return items.size() > count ? items.subList(0, count) : items;
-    }
-
-    static String body(String symbol, int count) {
+    /** The request body: yfinance's variables, ranked purely by recency so items come newest first. */
+    static String body(String symbol, NewsTab tab, int first, @Nullable String after) {
+        String slug = "list=finance-" + REGION + "-" + LANG + "-ticker-" + tab.listName();
         ObjectNode body = YahooJson.mapper().createObjectNode();
-        ObjectNode config = body.putObject("serviceConfig");
-        config.put("snippetCount", count);
-        config.putArray("s").add(symbol);
+        body.put("operationName", "FinanceTickerListNews");
+        body.put("query", QUERY);
+        ObjectNode variables = body.putObject("variables");
+
+        ObjectNode client = variables.putObject("clientContext");
+        client.put("device", "desktop");
+        client.put("lang", LANG);
+        client.put("region", REGION);
+        client.put("site", "finance");
+
+        variables.putArray("gqlContext").addObject().put("listAlias", slug);
+
+        ObjectNode resize = variables.putArray("imageResize").addObject();
+        resize.putArray("operations").add("resizefill_w170_h128");
+        resize.put("transformLabel", "170x128");
+
+        ObjectNode listInput = variables.putObject("listInput");
+        listInput.put("disableDedupe", false);
+        listInput.put("enableBlockedContent", false);
+        listInput.put("enableQueryTimeLicenseCheck", true);
+        listInput.put("filterClientContext", false);
+        listInput.put("getFullList", true);
+        listInput.putObject("queryVariables").putArray("tickerSymbol").add(symbol);
+        listInput.put("slug", slug);
+
+        ObjectNode mlRecs = variables.putObject("mlRecsInput");
+        mlRecs.put("count", 200);
+        mlRecs.put("instance", "FINANCE");
+        // aboutnessWeight 0 ranks by recency only (the news page uses 0.05, which mixes in relevance)
+        ObjectNode rank = mlRecs.putObject("rankInput").putObject("financeQuoteNewsV2");
+        rank.put("aboutnessWeight", 0);
+        rank.put("boostDurationHours", 16);
+        rank.put("halfLifeHours", 24);
+        rank.put("recencyWeight", 1);
+        rank.putArray("tickerSymbol").add(symbol);
+
+        variables.put("mlRecsFirst", first);
+        if (after == null) {
+            variables.putNull("after");
+        } else {
+            variables.put("after", after);
+        }
         return body.toString();
     }
 
-    /** Articles of an {@code xhr/ncp} response, ads dropped. */
-    static List<NewsItem> parseStream(JsonNode root) {
-        JsonNode stream = root.path("data").path("tickerStream").path("stream");
-        if (stream.isMissingNode() || stream.isNull()) {
-            return List.of();
+    /**
+     * One page of a {@code FinanceTickerListNews} response.
+     *
+     * @param items the articles, {@code AssetError}s and unknown types dropped
+     * @param edges the number of edges, including dropped ones
+     * @param hasNext {@code pageInfo.hasNextPage}
+     * @param cursor {@code pageInfo.endCursor}
+     */
+    record Page(
+            List<NewsItem> items,
+            int edges,
+            boolean hasNext,
+            @Nullable String cursor) {}
+
+    static Page parsePage(JsonNode root) {
+        JsonNode list = root.path("data").path("lightyearList");
+        JsonNode errors = root.path("errors");
+        if (errors.isArray() && !errors.isEmpty() && !list.isObject()) {
+            JsonNode error = errors.get(0);
+            String code = text(error.path("extensions").path("code"));
+            String message = text(error.path("message"));
+            throw new YFDataException(
+                    "Yahoo news GraphQL error" + (code == null ? "" : " " + code)
+                            + (message == null ? "" : ": " + message),
+                    root.toString());
         }
-        if (!stream.isArray()) {
-            throw new YFDataException("news stream is not a list", root.toString());
+        JsonNode stream = list.path("main");
+        JsonNode edges = stream.path("edges");
+        if (edges.isMissingNode() || edges.isNull()) {
+            return new Page(List.of(), 0, false, null);
         }
-        var out = new ArrayList<NewsItem>(stream.size());
-        for (JsonNode article : stream) {
-            if (isAd(article)) {
-                continue;
-            }
-            JsonNode content = article.path("content").isObject() ? article.path("content") : article;
-            String id = firstText(content.path("id"), article.path("id"));
-            String title = text(content.path("title"));
-            if (id == null || title == null) {
-                continue;
-            }
-            JsonNode tickers = content.path("finance").path("stockTickers");
-            var related = new ArrayList<String>();
-            for (JsonNode t : tickers) {
-                String s = text(t.path("symbol"));
-                if (s != null) {
-                    related.add(s);
-                }
-            }
-            out.add(new NewsItem(
-                    id,
-                    title,
-                    text(content.path("summary")),
-                    text(content.path("provider").path("displayName")),
-                    firstText(
-                            content.path("canonicalUrl").path("url"),
-                            content.path("clickThroughUrl").path("url")),
-                    instant(text(content.path("pubDate"))),
-                    text(content.path("contentType")),
-                    thumbnail(content.path("thumbnail")),
-                    related,
-                    plainMap(article)));
+        if (!edges.isArray()) {
+            throw new YFDataException("news edges are not a list", root.toString());
         }
-        return List.copyOf(out);
+        var items = new ArrayList<NewsItem>(edges.size());
+        for (JsonNode edge : edges) {
+            NewsItem item = article(edge.path("node").path("asset"));
+            if (item != null) {
+                items.add(item);
+            }
+        }
+        JsonNode pageInfo = stream.path("pageInfo");
+        return new Page(
+                List.copyOf(items),
+                edges.size(),
+                pageInfo.path("hasNextPage").asBoolean(false),
+                text(pageInfo.path("endCursor")));
+    }
+
+    /** One asset as a {@link NewsItem}, or {@code null} for an {@code AssetError} or an unusable item. */
+    private static @Nullable NewsItem article(JsonNode asset) {
+        String contentType = CONTENT_TYPES.get(text(asset.path("__typename")));
+        String id = text(asset.path("id"));
+        String title = text(asset.path("title"));
+        if (contentType == null || id == null || title == null) {
+            return null;
+        }
+        JsonNode attrs = asset.path("contentAttributes");
+        boolean outlink = "OUTLINK".equals(contentType);
+        String link = outlink
+                ? text(asset.path("url"))
+                : firstText(attrs.path("canonicalUrl"), attrs.path("clickthroughUrl"));
+        JsonNode provider = outlink ? asset.path("provider") : attrs.path("provider");
+        var related = new ArrayList<String>();
+        for (JsonNode t : asset.path("finance").path("stockTickers")) {
+            String s = text(t.path("symbol"));
+            if (s != null) {
+                related.add(s);
+            }
+        }
+        return new NewsItem(
+                id,
+                title,
+                text(attrs.path("summary")),
+                text(provider.path("displayName")),
+                link,
+                instant(firstText(attrs.path("publishTime"), asset.path("displayTime"))),
+                contentType,
+                text(attrs.path("thumbnail").path("url")),
+                related,
+                plainMap(asset));
     }
 
     /** Articles of a {@code /v1/finance/search} response. */
@@ -171,29 +284,15 @@ public final class NewsEndpoint {
                     text(article.path("link")),
                     time.isNumber() ? Instant.ofEpochSecond(time.longValue()) : null,
                     text(article.path("type")),
-                    thumbnail(article.path("thumbnail")),
+                    searchThumbnail(article.path("thumbnail")),
                     related,
                     plainMap(article)));
         }
         return List.copyOf(out);
     }
 
-    private static boolean isAd(JsonNode article) {
-        JsonNode ad = article.path("ad");
-        if (ad.isMissingNode() || ad.isNull()) {
-            return false;
-        }
-        if (ad.isBoolean()) {
-            return ad.booleanValue();
-        }
-        if (ad.isContainerNode()) {
-            return !ad.isEmpty();
-        }
-        return !ad.asText().isEmpty();
-    }
-
-    /** The original-size thumbnail: {@code originalUrl}, else the {@code original} resolution, else the first. */
-    private static @Nullable String thumbnail(JsonNode thumbnail) {
+    /** The original-size thumbnail of a search article: {@code originalUrl}, else the {@code original} resolution, else the first. */
+    private static @Nullable String searchThumbnail(JsonNode thumbnail) {
         String original = text(thumbnail.path("originalUrl"));
         if (original != null) {
             return original;

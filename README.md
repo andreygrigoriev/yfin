@@ -538,6 +538,9 @@ t.incomeStatement(Frequency.QUARTERLY);
 | `Tickers("A B")` string splitting | pass separate symbols, or a collection. |
 | `Market.summary` dict keyed by exchange | `List<MarketSummaryItem>`, because a map would drop duplicate exchanges (for example two `PAR` entries in `EUROPE`). |
 | `majorDirectHolders` | not exposed. yfinance doesn't parse it, and Yahoo sends an empty list. |
+| `get_news` locale (`yf.config.locale`) | always `en-US` / `US`, like every other yfin endpoint. Ported from yfinance 1.8.0's news GraphQL request (`/xhr/ncp` is retired). |
+| `get_news` GraphQL error | `YFDataException`. yfinance returns `[]`, which hides a broken request. |
+| `get_news` article dict | `NewsItem`; `raw()` is Yahoo's GraphQL asset, not yfinance's rebuilt `{"id", "content"}` dict. |
 | price repair `_dividends_convert_fx` | not ported. Dividends in a currency different from the prices are not converted. |
 | earnings dates source | Yahoo's `sp_earnings` visualization JSON, not the HTML scrape of the calendar page. |
 | unknown symbol on statements | empty `FinancialStatement`, not an exception. Yahoo answers the same way as for ETFs. |
