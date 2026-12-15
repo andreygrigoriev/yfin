@@ -7,9 +7,14 @@ import io.github.andreygrigoriev.yfin.internal.repair.Frame.Col;
 import io.github.andreygrigoriev.yfin.request.Interval;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -200,6 +205,94 @@ class YFinanceRepairCasesTest {
 
     static Stream<String> capitalGainsSymbols() {
         return Stream.of("DODFX", "VWILX", "JENYX");
+    }
+
+    // ---- unexplained level shifts (yfinance 1.8.0) ----
+
+    private static final ZoneId NY = ZoneId.of("America/New_York");
+
+    /** Serves {@code hourly} for the requested dates and records each request. */
+    private static RepairContext levelShiftCtx(String symbol, Frame hourly, List<String> requests) {
+        RepairContext.FinerHistory finer = (sub, start, end, prepost, repair, outer) -> {
+            requests.add(sub + (repair ? " repaired" : " raw"));
+            int[] rows = IntStream.range(0, hourly.size())
+                    .filter(i -> {
+                        LocalDate d = hourly.time(i).toLocalDate();
+                        return !d.isBefore(start) && d.isBefore(end);
+                    })
+                    .toArray();
+            return hourly.rows(rows);
+        };
+        Clock clock = Clock.fixed(Instant.parse("2026-07-01T00:00:00Z"), ZoneOffset.UTC);
+        return new RepairContext(symbol, NY, "USD", null, clock, finer, null);
+    }
+
+    @Test
+    void unexplainedLevelShift() {
+        // SOXS: 1d prices before 2026-05-26 are 15x too high and volume 15x too low; no split near
+        // that date, and 15 is not a split ratio
+        Frame bad = RepairCsv.read("SOXS-1d-bad-level-shift", NY);
+        Frame hourly = RepairCsv.read("SOXS-1h-bad-level-shift", NY);
+        Frame expected = RepairCsv.read("SOXS-1d-bad-level-shift-fixed", NY);
+        var requests = new ArrayList<String>();
+
+        Frame repaired = LevelShift.fix(bad, Interval.ONE_DAY, levelShiftCtx("SOXS", hourly, requests));
+
+        assertThat(requests).containsExactly("1h raw");
+        for (Col c : new Col[] {Col.OPEN, Col.LOW, Col.HIGH, Col.CLOSE, Col.ADJ_CLOSE, Col.VOLUME}) {
+            assertColumnClose("SOXS", repaired, expected, c, 1e-6);
+        }
+        assertColumnClose("SOXS", repaired, bad, Col.DIVIDENDS, 1e-9);
+        LocalDate shift = LocalDate.of(2026, 5, 26);
+        for (int i = 0; i < repaired.size(); i++) {
+            assertThat(repaired.repaired()[i])
+                    .as("repaired %s", repaired.time(i))
+                    .isEqualTo(repaired.time(i).toLocalDate().isBefore(shift));
+        }
+    }
+
+    @Test
+    void genuineCrashIsNotALevelShift() {
+        // KALA fell 92% on 2025-09-29 after a failed trial; the 1h data shows the same drop
+        Frame good = RepairCsv.read("KALA-1d-no-bad-level-shift", NY);
+        Frame hourly = RepairCsv.read("KALA-1h-no-bad-level-shift", NY);
+        var requests = new ArrayList<String>();
+
+        Frame repaired = LevelShift.fix(good, Interval.ONE_DAY, levelShiftCtx("KALA", hourly, requests));
+
+        assertThat(requests).containsExactly("1h raw");
+        for (Col c : new Col[] {Col.OPEN, Col.LOW, Col.HIGH, Col.CLOSE, Col.ADJ_CLOSE, Col.VOLUME}) {
+            assertColumnClose("KALA", repaired, good, c, 1e-9);
+        }
+        assertThat(repaired.repaired()).doesNotContain(true);
+    }
+
+    @Test
+    void levelShiftTooOldForHourlyDataIsNotChecked() {
+        Frame bad = RepairCsv.read("SOXS-1d-bad-level-shift", NY);
+        var requests = new ArrayList<String>();
+        RepairContext.FinerHistory finer = (sub, start, end, prepost, repair, outer) -> {
+            requests.add(sub.toString());
+            return bad;
+        };
+        Clock later = Clock.fixed(Instant.parse("2028-07-01T00:00:00Z"), ZoneOffset.UTC);
+
+        Frame repaired =
+                LevelShift.fix(bad, Interval.ONE_DAY, new RepairContext("SOXS", NY, "USD", null, later, finer, null));
+
+        assertThat(requests).isEmpty();
+        assertColumnClose("SOXS", repaired, bad, Col.CLOSE, 1e-9);
+    }
+
+    @Test
+    void levelShiftOnlyRepairsDailyData() {
+        Frame bad = RepairCsv.read("SOXS-1d-bad-level-shift", NY);
+        var requests = new ArrayList<String>();
+
+        Frame repaired = LevelShift.fix(bad, Interval.ONE_WEEK, levelShiftCtx("SOXS", bad, requests));
+
+        assertThat(requests).isEmpty();
+        assertThat(repaired).isSameAs(bad);
     }
 
     private static String file(String symbol) {

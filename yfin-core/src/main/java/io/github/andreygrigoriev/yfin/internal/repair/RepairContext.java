@@ -19,14 +19,21 @@ public final class RepairContext {
     public interface FinerHistory {
 
         /**
-         * Unadjusted, repaired history with actions of {@code interval} from {@code start}
-         * (inclusive) to {@code end} (exclusive), both midnight in the exchange zone, as a table
-         * sorted by time; an empty table when Yahoo has no such data.
+         * Unadjusted history with actions of {@code interval} from {@code start} (inclusive) to
+         * {@code end} (exclusive), both midnight in the exchange zone, as a table sorted by time; an
+         * empty table when Yahoo has no such data.
          *
+         * @param repair whether the fetched history is itself price-repaired
          * @param reconstructStart the interval the outermost reconstruction started from, so that
-         *     nested repairs stop at yfinance's maximum depth of two
+         *     nested repairs stop at yfinance's maximum depth of two; {@code null} without repair
          */
-        Frame fetch(Interval interval, LocalDate start, LocalDate end, boolean prepost, Interval reconstructStart);
+        Frame fetch(
+                Interval interval,
+                LocalDate start,
+                LocalDate end,
+                boolean prepost,
+                boolean repair,
+                @Nullable Interval reconstructStart);
     }
 
     private final String symbol;

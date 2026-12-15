@@ -291,7 +291,7 @@ final class Reconstruct {
         }
         RepairContext ctx = bc.ctx();
         try {
-            return ctx.finer().fetch(bc.sub(), fetchStart, fetchEnd, bc.prepost(), bc.startInterval());
+            return ctx.finer().fetch(bc.sub(), fetchStart, fetchEnd, bc.prepost(), true, bc.startInterval());
         } catch (YFRateLimitException e) {
             throw e; // more requests would only be rate-limited too
         } catch (RuntimeException e) {

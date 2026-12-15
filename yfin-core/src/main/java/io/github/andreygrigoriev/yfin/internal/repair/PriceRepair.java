@@ -84,6 +84,9 @@ public final class PriceRepair {
                 vol[i] = 0;
             }
         }
+        if (!ctx.symbol().contains("=")) {
+            df = LevelShift.fix(df, interval, ctx);
+        }
         df = DividendRepair.fix(df, interval, prepost, ctx);
         if (!df.isEmpty()) {
             // the latest bar must be repaired before 100x and split repair
