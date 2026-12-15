@@ -229,7 +229,7 @@ class FixtureRecorderTest {
                 .isEqualTo("sector");
         assertThat(endpoint("https://query1.finance.yahoo.com/v1/finance/industries/semiconductors"))
                 .isEqualTo("industry");
-        assertThat(endpoint("https://finance.yahoo.com/xhr/ncp")).isEqualTo("news");
+        assertThat(endpoint("https://nexus-finance-prod.media.yahoo.com/")).isEqualTo("news");
         assertThat(endpoint("https://markets.businessinsider.com/ajax/SearchController_Suggest?query=AAPL"))
                 .isEqualTo("isin");
 

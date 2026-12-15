@@ -14,18 +14,16 @@ import io.github.andreygrigoriev.yfin.spi.HttpRequest;
 import io.github.andreygrigoriev.yfin.testing.FakeTransport;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class NewsEndpointTest {
 
-    private static final String NCP = "/xhr/ncp";
-    private static final String SEARCH = "/v1/finance/search";
+    private static final String HOST = "nexus-finance-prod.media.yahoo.com";
 
     private final FakeTransport fake = FakeTransport.create();
     private YFinance yf;
@@ -47,112 +45,166 @@ class NewsEndpointTest {
     }
 
     @Test
-    void streamArticlesWithoutAds() {
-        fake.onPost(NCP).respondFixture("news/aapl-ncp-synthetic.json");
+    void storiesFromTheGraphQlStream() {
+        respond("news/aapl.json");
 
         List<NewsItem> news = yf.ticker("AAPL").news();
 
-        assertThat(news).extracting(NewsItem::title).containsExactly("Apple unveils new chips", "Market wrap");
+        assertThat(news).hasSize(10);
         NewsItem first = news.getFirst();
-        assertThat(first.id()).isEqualTo("9f1c2a7e-0b4d-3c55-a1e2-6d7f8a9b0c11");
-        assertThat(first.summary()).isEqualTo("Apple announced new in-house processors on Monday.");
-        assertThat(first.publisher()).isEqualTo("Reuters");
-        assertThat(first.link()).isEqualTo("https://finance.yahoo.com/news/apple-unveils-new-chips-143000123.html");
-        assertThat(first.publishTime()).isEqualTo(Instant.parse("2026-10-12T14:30:00Z"));
+        assertThat(first.id()).isEqualTo("53733954-a2f6-3bf1-b2ca-733adb301bd9");
+        assertThat(first.title()).isEqualTo("Is Now a Good Time to Buy Apple (AAPL) Stock?");
+        assertThat(first.summary()).startsWith("Apple stock has made many people rich");
+        assertThat(first.publisher()).isEqualTo("Motley Fool");
+        assertThat(first.link())
+                .isEqualTo("https://www.fool.com/investing/2026/12/14/is-now-a-good-time-to-buy-apple-aapl-stock/");
+        assertThat(first.publishTime()).isEqualTo(Instant.parse("2026-12-14T14:35:02Z"));
         assertThat(first.contentType()).isEqualTo("STORY");
-        assertThat(first.thumbnailUrl()).isEqualTo("https://media.example.com/original.jpg");
+        assertThat(first.thumbnailUrl())
+                .isEqualTo("https://media.zenfs.com/en/motleyfool.com/7d9c30a85adf4b0b120ec787680601ba.png");
         assertThat(first.relatedTickers()).containsExactly("AAPL", "NVDA");
-        assertThat(first.raw()).containsKey("content");
-        NewsItem video = news.get(1);
-        assertThat(video.link()).isEqualTo("https://finance.yahoo.com/video/market-wrap-120000456.html");
-        assertThat(video.thumbnailUrl()).isNull();
-        assertThat(video.summary()).isNull();
-        assertThat(video.relatedTickers()).isEmpty();
+        assertThat(first.raw()).containsEntry("__typename", "Story").containsKey("contentAttributes");
+        assertThat(news.get(2).thumbnailUrl()).isNull();
+        assertThat(news).extracting(NewsItem::publishTime).isSortedAccordingTo((a, b) -> b.compareTo(a));
     }
 
     @Test
-    void requestCarriesTabCountAndSymbol() {
-        fake.onPost(NCP).respondFixture("news/empty-ncp-synthetic.json");
+    void requestIsYfinanceGraphQlQuery() {
+        respond("news/aapl-press.json");
 
-        yf.ticker("AAPL").news(25, NewsTab.PRESS_RELEASES);
+        List<NewsItem> news = yf.ticker("AAPL").news(10, NewsTab.PRESS_RELEASES);
 
-        HttpRequest request = fake.requests().stream()
-                .filter(r -> r.uri().getPath().equals(NCP))
-                .findFirst()
-                .orElseThrow();
+        assertThat(news).hasSize(10);
+        HttpRequest request = newsRequests().getFirst();
         assertThat(request.method()).isEqualTo("POST");
-        assertThat(request.uri().getHost()).isEqualTo("finance.yahoo.com");
-        Map<String, List<String>> q = FakeTransport.parseQuery(request.uri().getRawQuery());
-        assertThat(q)
-                .containsEntry("queryRef", List.of("pressRelease"))
-                .containsEntry("serviceKey", List.of("ncp_fin"))
-                .containsEntry("crumb", List.of("crumb1"));
-        JsonNode body = readJson(request.bodyAsString().orElseThrow());
-        assertThat(body.toString()).isEqualTo("{\"serviceConfig\":{\"snippetCount\":25,\"s\":[\"AAPL\"]}}");
+        assertThat(request.header("x-yahoo-cg-client-name")).contains("finance");
+        assertThat(request.header("Content-Type"))
+                .hasValueSatisfying(v -> assertThat(v).contains("application/json"));
+        JsonNode body = body(request);
+        assertThat(body.path("operationName").asText()).isEqualTo("FinanceTickerListNews");
+        assertThat(body.path("query").asText())
+                .contains("financeTickerList")
+                .contains("clickthroughUrl(cc: $clientContext)");
+        JsonNode variables = body.path("variables");
+        assertThat(variables.path("listInput").path("slug").asText())
+                .isEqualTo("list=finance-US-en-US-ticker-pressrelease");
+        assertThat(variables.path("gqlContext").get(0).path("listAlias").asText())
+                .isEqualTo("list=finance-US-en-US-ticker-pressrelease");
+        assertThat(variables
+                        .path("listInput")
+                        .path("queryVariables")
+                        .path("tickerSymbol")
+                        .toString())
+                .isEqualTo("[\"AAPL\"]");
+        assertThat(variables
+                        .path("mlRecsInput")
+                        .path("rankInput")
+                        .path("financeQuoteNewsV2")
+                        .path("aboutnessWeight")
+                        .asInt(-1))
+                .isZero();
+        assertThat(variables.path("clientContext").path("lang").asText()).isEqualTo("en-US");
+        assertThat(variables.path("mlRecsFirst").asInt()).isEqualTo(10);
+        assertThat(variables.path("after").isNull()).isTrue();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"NEWS, news", "ALL, all", "PRESS_RELEASES, pressrelease"})
+    void tabsMapToYahooListSlugs(NewsTab tab, String listName) {
+        respond("news/unknown.json");
+
+        yf.ticker("AAPL").news(5, tab);
+
+        assertThat(tab.listName()).isEqualTo(listName);
+        assertThat(body(newsRequests().getFirst())
+                        .path("variables")
+                        .path("listInput")
+                        .path("slug")
+                        .asText())
+                .isEqualTo("list=finance-US-en-US-ticker-" + listName);
     }
 
     @Test
-    void tabsMapToYahooQueryRefs() {
-        assertThat(NewsTab.NEWS.queryRef()).isEqualTo("latestNews");
-        assertThat(NewsTab.ALL.queryRef()).isEqualTo("newsAll");
-        assertThat(NewsTab.PRESS_RELEASES.queryRef()).isEqualTo("pressRelease");
+    void pagesPastAssetErrorsUntilCountIsReached() {
+        // Page 1 holds 55 articles and 45 AssetErrors, so a second page of 45 is requested.
+        fake.on("POST", "/")
+                .host(HOST)
+                .thenFixture("news/aapl-all-100-1.json")
+                .thenFixture("news/aapl-all-100-2.json")
+                .register();
+
+        List<NewsItem> news = yf.ticker("AAPL").news(100, NewsTab.ALL);
+
+        assertThat(news).hasSize(100);
+        assertThat(news)
+                .extracting(NewsItem::contentType)
+                .containsOnly("STORY", "VIDEO")
+                .contains("VIDEO");
+        assertThat(news).extracting(NewsItem::id).doesNotHaveDuplicates();
+        List<HttpRequest> requests = newsRequests();
+        assertThat(requests).hasSize(2);
+        JsonNode first = body(requests.get(0)).path("variables");
+        JsonNode second = body(requests.get(1)).path("variables");
+        assertThat(first.path("mlRecsFirst").asInt()).isEqualTo(100);
+        assertThat(first.path("after").isNull()).isTrue();
+        assertThat(second.path("mlRecsFirst").asInt()).isEqualTo(45);
+        assertThat(second.path("after").asText())
+                .isEqualTo("eyJzZXNzaW9uSWQiOiJmODgwNmZhNy1jN2YxLTQ4ZjEtYWUwMS0zY2Q5YTk3NTVmNWIiLCJpbmRleCI6MTAwfQ==");
     }
 
     @Test
-    void emptyStreamGivesEmptyList() {
-        fake.onPost(NCP).respondFixture("news/empty-ncp-synthetic.json");
+    void repeatedCursorStopsPaging() {
+        // The same page served twice repeats its cursor: requesting it again would loop forever.
+        respond("news/aapl.json");
 
-        assertThat(yf.ticker("AAPL").news()).isEmpty();
+        assertThat(yf.ticker("AAPL").news(30, NewsTab.NEWS)).hasSize(20);
+        assertThat(newsRequests()).hasSize(2);
     }
 
     @Test
-    void notFoundFallsBackToSearchNews() {
-        fake.onPost(NCP).respondFixture(404, "news/not-found.json");
-        fake.onGet(SEARCH).respondFixture("news/search-aapl.json");
+    void outlinkUsesItsOwnUrlAndProvider() {
+        // Synthetic: no Outlink item came back while recording. Shaped after yfinance's query.
+        respond("news/outlink-synthetic.json");
 
-        List<NewsItem> news = yf.ticker("AAPL").news(3, NewsTab.NEWS);
+        List<NewsItem> news = yf.ticker("AAPL").news(10, NewsTab.ALL);
 
-        assertThat(news).hasSize(3);
-        NewsItem first = news.getFirst();
-        assertThat(first.id()).isEqualTo("35a540b0-3e49-3d82-8c58-498e22c4a3e9");
-        assertThat(first.title()).isEqualTo("Market Chatter: Apple's Tim Cook Meets Chinese Vice Premier He Lifeng");
-        assertThat(first.publisher()).isEqualTo("MT Newswires");
-        assertThat(first.publishTime()).isEqualTo(Instant.ofEpochSecond(1791830013L));
-        assertThat(first.contentType()).isEqualTo("STORY");
-        assertThat(first.thumbnailUrl()).isNull();
-        assertThat(first.relatedTickers()).containsExactly("AAPL");
-        assertThat(news.get(1).thumbnailUrl())
-                .isEqualTo("https://media.zenfs.com/en/thestreet_881/1b99aae7462f8d17bc1c93c5c8bc93af.jpg");
-        HttpRequest search = fake.requests().stream()
-                .filter(r -> r.uri().getPath().equals(SEARCH))
-                .findFirst()
-                .orElseThrow();
-        Map<String, List<String>> q = FakeTransport.parseQuery(search.uri().getRawQuery());
-        assertThat(q)
-                .containsEntry("q", List.of("AAPL"))
-                .containsEntry("quotesCount", List.of("0"))
-                .containsEntry("newsCount", List.of("3"));
+        assertThat(news).singleElement().satisfies(item -> {
+            assertThat(item.contentType()).isEqualTo("OUTLINK");
+            assertThat(item.title()).isEqualTo("Apple supplier expands capacity");
+            assertThat(item.link()).isEqualTo("https://www.example.com/apple-supplier");
+            assertThat(item.publisher()).isEqualTo("Example Wire");
+            assertThat(item.publishTime()).isEqualTo(Instant.parse("2026-12-14T09:00:00Z"));
+            assertThat(item.thumbnailUrl()).isEqualTo("https://media.example.com/outlink.jpg");
+            assertThat(item.summary()).isNull();
+            assertThat(item.relatedTickers()).isEmpty();
+        });
+        assertThat(newsRequests()).hasSize(1);
     }
 
     @Test
-    void fallbackWithoutNewsGivesEmptyList() {
-        fake.onPost(NCP).respondFixture(404, "news/not-found.json");
-        fake.onGet(SEARCH).respondFixture("news/search-unknown.json");
+    void unknownSymbolGivesEmptyList() {
+        respond("news/unknown.json");
 
-        assertThat(yf.ticker("ZZZZNOTREAL").news(10, NewsTab.ALL)).isEmpty();
+        assertThat(yf.ticker("ZZZZNOTREAL").news()).isEmpty();
+        assertThat(newsRequests()).hasSize(1);
     }
 
     @Test
-    void pressReleasesHaveNoFallback() {
-        fake.onPost(NCP).respondFixture(404, "news/not-found.json");
+    void graphQlErrorThrows() {
+        // Recorded from Yahoo with a malformed list slug.
+        respond("news/graphql-error.json");
 
-        assertThat(yf.ticker("AAPL").news(10, NewsTab.PRESS_RELEASES)).isEmpty();
-        assertThat(fake.requests()).noneMatch(r -> r.uri().getPath().equals(SEARCH));
+        assertThatThrownBy(() -> yf.ticker("AAPL").news())
+                .isInstanceOf(YFDataException.class)
+                .hasMessageContaining("NOT_FOUND");
     }
 
     @Test
     void yahooDownThrows() {
-        fake.onPost(NCP).respond(200, "<html><body>Will be right back...</body></html>");
+        fake.on("POST", "/")
+                .host(HOST)
+                .thenRespond(200, "<html><body>Will be right back...</body></html>")
+                .register();
 
         assertThatThrownBy(() -> yf.ticker("AAPL").news())
                 .isInstanceOf(YFDataException.class)
@@ -161,9 +213,16 @@ class NewsEndpointTest {
 
     @Test
     void invalidJsonThrows() {
-        fake.onPost(NCP).respond(200, "<html>oops</html>");
+        fake.on("POST", "/").host(HOST).thenRespond(200, "<html>oops</html>").register();
 
         assertThatThrownBy(() -> yf.ticker("AAPL").news()).isInstanceOf(YFDataException.class);
+    }
+
+    @Test
+    void edgesNotAListThrows() {
+        JsonNode root = readJson("{\"data\":{\"lightyearList\":{\"main\":{\"edges\":{}}}}}");
+
+        assertThatThrownBy(() -> NewsEndpoint.parsePage(root)).isInstanceOf(YFDataException.class);
     }
 
     @ParameterizedTest
@@ -174,19 +233,18 @@ class NewsEndpointTest {
         assertThat(fake.requests()).isEmpty();
     }
 
-    @ParameterizedTest
-    @EnumSource(NewsTab.class)
-    void everyTabReadsTheStream(NewsTab tab) {
-        fake.onPost(NCP).respondFixture("news/aapl-ncp-synthetic.json");
-
-        assertThat(yf.ticker("AAPL").news(5, tab)).hasSize(2);
+    private void respond(String fixture) {
+        fake.on("POST", "/").host(HOST).thenFixture(fixture).register();
     }
 
-    @Test
-    void streamNotAListThrows() {
-        JsonNode root = readJson("{\"data\":{\"tickerStream\":{\"stream\":{}}}}");
+    private List<HttpRequest> newsRequests() {
+        return fake.requests().stream()
+                .filter(r -> HOST.equals(r.uri().getHost()))
+                .toList();
+    }
 
-        assertThatThrownBy(() -> NewsEndpoint.parseStream(root)).isInstanceOf(YFDataException.class);
+    private static JsonNode body(HttpRequest request) {
+        return readJson(request.bodyAsString().orElseThrow());
     }
 
     private static JsonNode readJson(String json) {

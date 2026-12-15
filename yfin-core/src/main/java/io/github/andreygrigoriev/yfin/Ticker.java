@@ -411,8 +411,8 @@ public final class Ticker {
 
     /**
      * Up to {@code count} news articles from {@code tab} (yfinance {@code get_news}), newest
-     * first; empty when Yahoo has none. Falls back to the search endpoint's news when Yahoo's news
-     * stream endpoint is unavailable, which has no press releases.
+     * first; empty when Yahoo has none. One request per page; more than one only when Yahoo cannot
+     * serve some items of the first page.
      *
      * @throws IllegalArgumentException when {@code count} is not positive
      */

@@ -3,20 +3,20 @@ package io.github.andreygrigoriev.yfin.request;
 /** Which news stream {@link io.github.andreygrigoriev.yfin.Ticker#news(int, NewsTab)} reads (yfinance {@code tab}). */
 public enum NewsTab {
     /** Latest news articles (yfinance {@code "news"}, the default). */
-    NEWS("latestNews"),
+    NEWS("news"),
     /** News and press releases (yfinance {@code "all"}). */
-    ALL("newsAll"),
+    ALL("all"),
     /** Press releases only (yfinance {@code "press releases"}). */
-    PRESS_RELEASES("pressRelease");
+    PRESS_RELEASES("pressrelease");
 
-    private final String queryRef;
+    private final String listName;
 
-    NewsTab(String queryRef) {
-        this.queryRef = queryRef;
+    NewsTab(String listName) {
+        this.listName = listName;
     }
 
-    /** Yahoo's {@code queryRef} parameter for this tab. */
-    public String queryRef() {
-        return queryRef;
+    /** The last part of Yahoo's news list slug for this tab, e.g. {@code pressrelease}. */
+    public String listName() {
+        return listName;
     }
 }

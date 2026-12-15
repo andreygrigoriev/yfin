@@ -261,14 +261,15 @@ class DownloadTest {
 
     @Test
     void tickersNewsPerSymbol() {
-        fake.onPost("/xhr/ncp").respondFixture("news/aapl-ncp-synthetic.json");
+        String newsHost = "nexus-finance-prod.media.yahoo.com";
+        fake.on("POST", "/").host(newsHost).thenFixture("news/aapl.json").register();
 
         var news = yf.tickers("AAPL", "MSFT").news();
 
         assertThat(news.keySet()).containsExactly("AAPL", "MSFT");
         assertThat(news.get("AAPL")).isNotEmpty();
         assertThat(fake.requests().stream()
-                        .filter(r -> r.uri().getPath().equals("/xhr/ncp"))
+                        .filter(r -> newsHost.equals(r.uri().getHost()))
                         .map(r -> r.bodyAsString().orElseThrow()))
                 .hasSize(2)
                 .anySatisfy(b -> assertThat(b).contains("\"AAPL\""))

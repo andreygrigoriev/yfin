@@ -8,6 +8,7 @@ import io.github.andreygrigoriev.yfin.request.EarningsCalendarRequest;
 import io.github.andreygrigoriev.yfin.request.Frequency;
 import io.github.andreygrigoriev.yfin.request.HistoryRequest;
 import io.github.andreygrigoriev.yfin.request.Interval;
+import io.github.andreygrigoriev.yfin.request.NewsTab;
 import io.github.andreygrigoriev.yfin.request.Period;
 import io.github.andreygrigoriev.yfin.spi.Cache;
 import io.github.andreygrigoriev.yfin.spi.HttpRequest;
@@ -126,7 +127,25 @@ public final class FixtureRecorder implements Transport {
                     Map.of("marketTime", "market"),
                     yf -> yf.market("US").status()),
             FixtureCase.of(
-                    "news", "aapl", "AAPL news (ncp)", yf -> yf.ticker("AAPL").news()),
+                    "news",
+                    "aapl",
+                    "AAPL news (GraphQL)",
+                    yf -> yf.ticker("AAPL").news()),
+            FixtureCase.of(
+                    "news",
+                    "aapl-press",
+                    "AAPL press releases",
+                    yf -> yf.ticker("AAPL").news(10, NewsTab.PRESS_RELEASES)),
+            FixtureCase.of(
+                    "news",
+                    "aapl-all-100",
+                    "AAPL news and press releases, 100 (pages past AssetErrors)",
+                    yf -> yf.ticker("AAPL").news(100, NewsTab.ALL)),
+            FixtureCase.of(
+                    "news",
+                    "unknown",
+                    "unknown symbol (empty stream)",
+                    yf -> yf.ticker("ZZZZNOTREAL").news()),
             new FixtureCase(
                     "aapl",
                     "AAPL earnings dates",
@@ -252,6 +271,9 @@ public final class FixtureRecorder implements Transport {
         if (host.endsWith("businessinsider.com")) {
             return "isin";
         }
+        if (host.equals("nexus-finance-prod.media.yahoo.com")) {
+            return "news";
+        }
         if (!host.endsWith("finance.yahoo.com")) {
             return null; // fc.yahoo.com, guce/consent.yahoo.com: session bootstrap
         }
@@ -293,9 +315,6 @@ public final class FixtureRecorder implements Transport {
         }
         if (path.startsWith("/v1/finance/industries/")) {
             return "industry";
-        }
-        if (path.equals("/xhr/ncp")) {
-            return "news";
         }
         return null;
     }
