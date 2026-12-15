@@ -5,8 +5,8 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
 This product is a Java port of yfinance (https://github.com/ranaroussi/yfinance),
 Copyright Ran Aroussi and contributors, licensed under the Apache License,
-Version 2.0. Reference version: yfinance 1.7.0, tag commit
-3d9d2f0cacb662bff689874cd6113bae3a30a885.
+Version 2.0. Reference version: yfinance 1.8.0, tag commit
+e2f6104164b70085556fe2f8e194cf3ca18550f5.
 
 Portions derived from yfinance:
 - ported logic: Yahoo Finance endpoint usage, request parameters, response parsing,

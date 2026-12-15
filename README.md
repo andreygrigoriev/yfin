@@ -11,7 +11,7 @@
 <br>
 [![Java 25](https://img.shields.io/badge/Java-25-orange?logo=openjdk)](https://openjdk.org/projects/jdk/25/)
 [![GraalVM native image](https://img.shields.io/badge/GraalVM-native%20image%20ready-0b7285?logo=oracle)](#graalvm-native-image)
-[![yfinance parity](https://img.shields.io/badge/yfinance-1.7.0-informational)](#yfinance--yfin-mapping)
+[![yfinance parity](https://img.shields.io/badge/yfinance-1.8.0-informational)](#yfinance--yfin-mapping)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 [Install](#install) · [Quickstart](#quickstart) · [Examples](#examples) ·
@@ -21,7 +21,7 @@
 
 yfin covers what yfinance does. You create one client, the calls block (use virtual threads for
 concurrency), and results come back as immutable records. DataFrame adapters for Tablesaw and DFLib
-are optional. The reference version is yfinance 1.7.0 (see [`NOTICE`](NOTICE)).
+are optional. The reference version is yfinance 1.8.0 (see [`NOTICE`](NOTICE)).
 
 > [!WARNING]
 > yfin is not affiliated with, endorsed by, or vetted by Yahoo, Inc. It uses Yahoo's publicly
