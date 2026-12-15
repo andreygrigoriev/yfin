@@ -306,11 +306,15 @@ try {
 Tickers tickers = yf.tickers("AAPL", "MSFT");
 Map<String, PriceHistory> history = tickers.history(Period.ONE_MONTH);
 Map<String, List<NewsItem>> news = tickers.news();
+Map<String, TickerInfo> infos = tickers.info();
+Map<String, Optional<Calendar>> calendars = tickers.calendar();
 ```
 
 > [!IMPORTANT]
 > `download` is strict. If any symbol fails, it throws `YFDownloadException`, and the exception
-> carries the successful results.
+> carries the successful results. `Tickers.info()` and `Tickers.calendar()` are strict the same way
+> and throw `YFTickersException`. After Yahoo rate-limits one of their requests, they skip the
+> symbols not yet started.
 
 ### Search and lookup
 
@@ -501,7 +505,7 @@ t.incomeStatement(Frequency.QUARTERLY);
 | `news` / `get_news(count, tab)` | `news()` / `news(int, NewsTab)` |
 | `get_shares_full(start, end)` | `sharesFull()` / `sharesFull(LocalDate, LocalDate)` |
 | `isin`, `sec_filings`, `funds_data` | `isin()`, `secFilings()`, `fundsData()` |
-| `yf.Tickers("A B")` | `yf.tickers("A", "B")` → `history(...)`, `news()`, `ticker(symbol)` |
+| `yf.Tickers("A B")` | `yf.tickers("A", "B")` → `history(...)`, `news()`, `info()`, `calendar()`, `ticker(symbol)` |
 | `yf.download(...)` | `yf.download(symbols, HistoryRequest)` (strict, `YFDownloadException`) |
 | `yf.Search(query, ...)` | `yf.search(Search.of(query)...)` → `SearchResult` |
 | `yf.Lookup(query).get_etf(...)` | `yf.lookup(Lookup.of(query).type(LookupType.ETF).count(n))` |
@@ -538,6 +542,8 @@ t.incomeStatement(Frequency.QUARTERLY);
 | `as_dict`, `pretty`, statement aliases (`incomestmt`, `financials`, `balancesheet`, `cashflow`) | typed records and one name per statement. Use the adapters for DataFrames. |
 | `get_valuation_measures(freq="monthly")`, `periods` cap | no monthly frequency, and all periods are kept. |
 | `Tickers("A B")` string splitting | pass separate symbols, or a collection. |
+| `Tickers.info` / `Tickers.calendar` failures | `YFTickersException` with the failures and the partial results. yfinance logs the error and returns `{}` or a row of NaN for the symbol. `threads=` and `progress=` are not ported: the client's request limiter bounds concurrency. |
+| `Tickers.calendar` DataFrame | `Map<String, Optional<Calendar>>`, empty for a symbol without a calendar. |
 | `Market.summary` dict keyed by exchange | `List<MarketSummaryItem>`, because a map would drop duplicate exchanges (for example two `PAR` entries in `EUROPE`). |
 | `majorDirectHolders` | not exposed. yfinance doesn't parse it, and Yahoo sends an empty list. |
 | `get_news` locale (`yf.config.locale`) | always `en-US` / `US`, like every other yfin endpoint. Ported from yfinance 1.8.0's news GraphQL request (`/xhr/ncp` is retired). |
