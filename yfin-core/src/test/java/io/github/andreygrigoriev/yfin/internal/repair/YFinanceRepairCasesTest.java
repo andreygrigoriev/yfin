@@ -91,6 +91,8 @@ class YFinanceRepairCasesTest {
                 Arguments.of("SPM.MI", "Europe/Rome", "1d", 0),
                 Arguments.of("LA.V", "America/Toronto", "1d", 0),
                 Arguments.of("NRDY", "America/New_York", "1d", 0),
+                // volume spiked for a few days after the split (yfinance 1.8.0)
+                Arguments.of("NFE", "America/New_York", "1d", 0),
                 // particularly bad data, also tested on its last 27 rows
                 Arguments.of("NRDY", "America/New_York", "1d", 27));
     }
