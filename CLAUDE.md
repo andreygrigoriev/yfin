@@ -1,6 +1,6 @@
 # yfin
 
-Java 25 port of yfinance 1.7.0 (reference commit in `NOTICE`). Multi-module Maven build, parent
+Java 25 port of yfinance 1.8.0 (reference commit in `NOTICE`). Multi-module Maven build, parent
 `io.github.andreygrigoriev:yfin-parent`.
 
 ## Build commands
@@ -79,7 +79,7 @@ Always use the wrapper (`./mvnw`), never a bare `mvn`.
   written by hand. Name synthetic ones `*-synthetic.json` and explain them in the test.
 - `FixtureRecorder` saves bodies only and redacts crumbs (`REDACTED_CRUMB`). New cases go in
   `FixtureRecorder.CASES`.
-- When porting yfinance behavior, read the pinned yfinance 1.7.0 source for exact URLs, params and
+- When porting yfinance behavior, read the pinned yfinance 1.8.0 source for exact URLs, params and
   parsing quirks. Record any intentional differences in the README's parity table.
 
 ## Housekeeping
