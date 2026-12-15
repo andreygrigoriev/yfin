@@ -17,6 +17,8 @@ import org.jspecify.annotations.Nullable;
  * @param yearAgoEps EPS of the same period a year earlier
  * @param growth expected growth over {@code yearAgoEps} ({@code 0.07} = +7%)
  * @param currency currency of the estimates
+ * @param methodology EPS methodology of the figures: the one requested, else the ticker's default
+ *     as Yahoo reports it; {@code null} when Yahoo does not say
  */
 public record EarningsEstimate(
         @Nullable String period,
@@ -27,4 +29,5 @@ public record EarningsEstimate(
         @Nullable Double high,
         @Nullable Double yearAgoEps,
         @Nullable Double growth,
-        @Nullable String currency) {}
+        @Nullable String currency,
+        @Nullable EpsMethodology methodology) {}

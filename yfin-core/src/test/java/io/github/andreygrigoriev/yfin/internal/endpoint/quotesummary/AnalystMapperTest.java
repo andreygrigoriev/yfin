@@ -1,7 +1,10 @@
 package io.github.andreygrigoriev.yfin.internal.endpoint.quotesummary;
 
+import static io.github.andreygrigoriev.yfin.model.EpsMethodology.GAAP;
+import static io.github.andreygrigoriev.yfin.model.EpsMethodology.NORMALIZED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.andreygrigoriev.yfin.Ticker;
@@ -10,6 +13,7 @@ import io.github.andreygrigoriev.yfin.exception.YFSymbolNotFoundException;
 import io.github.andreygrigoriev.yfin.internal.http.YahooJson;
 import io.github.andreygrigoriev.yfin.model.EarningsEstimate;
 import io.github.andreygrigoriev.yfin.model.EarningsHistoryEntry;
+import io.github.andreygrigoriev.yfin.model.EpsMethodology;
 import io.github.andreygrigoriev.yfin.model.EpsRevisions;
 import io.github.andreygrigoriev.yfin.model.EpsTrend;
 import io.github.andreygrigoriev.yfin.model.GrowthEstimate;
@@ -23,6 +27,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -126,7 +131,7 @@ class AnalystMapperTest {
         assertThat(estimates).extracting(EarningsEstimate::period).containsExactly("0q", "+1q", "0y", "+1y");
         assertThat(estimates.get(1))
                 .isEqualTo(new EarningsEstimate(
-                        "+1q", LocalDate.of(2026, 12, 31), 22L, 2.91006, 2.56, 3.42, 2.84, 0.0247, "USD"));
+                        "+1q", LocalDate.of(2026, 12, 31), 22L, 2.91006, 2.56, 3.42, 2.84, 0.0247, "USD", GAAP));
         assertThat(requestedModules()).containsExactly("earningsTrend");
     }
 
@@ -155,7 +160,7 @@ class AnalystMapperTest {
         assertThat(trend).hasSize(4);
         assertThat(trend.get(1))
                 .isEqualTo(new EpsTrend(
-                        "+1q", LocalDate.of(2026, 12, 31), 2.91006, 2.90586, 2.9109, 2.90495, 2.9496, "USD"));
+                        "+1q", LocalDate.of(2026, 12, 31), 2.91006, 2.90586, 2.9109, 2.90495, 2.9496, "USD", GAAP));
     }
 
     @Test
@@ -165,9 +170,9 @@ class AnalystMapperTest {
         assertThat(revisions).hasSize(4);
         // Yahoo's {"raw":0,"fmt":null} is still a value; "downLast90days":{} is ignored
         assertThat(revisions.get(1))
-                .isEqualTo(new EpsRevisions("+1q", LocalDate.of(2026, 12, 31), 0L, 1L, 1L, 2L, "USD"));
+                .isEqualTo(new EpsRevisions("+1q", LocalDate.of(2026, 12, 31), 0L, 1L, 1L, 2L, "USD", GAAP));
         assertThat(revisions.getFirst())
-                .isEqualTo(new EpsRevisions("0q", LocalDate.of(2026, 9, 30), 1L, 7L, 0L, 14L, "USD"));
+                .isEqualTo(new EpsRevisions("0q", LocalDate.of(2026, 9, 30), 1L, 7L, 0L, 14L, "USD", GAAP));
     }
 
     @Test
@@ -182,8 +187,8 @@ class AnalystMapperTest {
                         LocalDate.of(2026, 3, 31),
                         LocalDate.of(2026, 6, 30));
         assertThat(history.getLast())
-                .isEqualTo(
-                        new EarningsHistoryEntry(LocalDate.of(2026, 6, 30), "-1q", 1.89243, 2.02, 0.13, 0.0674, "USD"));
+                .isEqualTo(new EarningsHistoryEntry(
+                        LocalDate.of(2026, 6, 30), "-1q", 1.89243, 2.02, 0.13, 0.0674, "USD", GAAP));
         assertThat(requestedModules()).containsExactly("earningsHistory");
     }
 
@@ -212,12 +217,101 @@ class AnalystMapperTest {
 
         assertThat(sap.earningsEstimate().getFirst())
                 .isEqualTo(new EarningsEstimate(
-                        "0q", LocalDate.of(2026, 9, 30), 11L, 1.8334, 1.70885, 2.12, 1.59, 0.1531, "EUR"));
-        assertThat(sap.earningsHistory())
-                .allSatisfy(e -> assertThat(e.currency()).isEqualTo("EUR"));
+                        "0q", LocalDate.of(2026, 9, 30), 11L, 1.8334, 1.70885, 2.12, 1.59, 0.1531, "EUR", NORMALIZED));
+        assertThat(sap.earningsHistory()).allSatisfy(e -> {
+            assertThat(e.currency()).isEqualTo("EUR");
+            assertThat(e.methodology()).isEqualTo(NORMALIZED);
+        });
         assertThat(sap.recommendations().getFirst()).isEqualTo(new Recommendation("0m", 3L, 20L, 4L, 0L, 0L));
         // Yahoo sends no upgradeDowngradeHistory for SAP.DE
         assertThat(sap.upgradesDowngrades()).isEmpty();
+    }
+
+    // ---- EPS methodology ----
+
+    private Ticker aaplEps() {
+        String[][] modules = {
+            {"earningsTrendGaap", "aapl-eps-1.json"},
+            {"earningsTrendNonGaap", "aapl-eps-2.json"},
+            {"earningsHistoryGaap", "aapl-eps-3.json"},
+            {"earningsHistoryNonGaap", "aapl-eps-4.json"}
+        };
+        for (String[] m : modules) {
+            fake.onGet(PATH + "AAPL")
+                    .query("modules", m[0])
+                    .thenFixture("quoteSummary/analysis/" + m[1])
+                    .register();
+        }
+        return yf.ticker("AAPL");
+    }
+
+    @Test
+    void gaapTrendComesFromItsOwnModule() {
+        Ticker aapl = aaplEps();
+
+        assertThat(aapl.earningsEstimate(GAAP).getFirst())
+                .isEqualTo(new EarningsEstimate(
+                        "0q", LocalDate.of(2026, 12, 31), 25L, 2.91853, 2.84, 3.18, 2.84, 0.0277, "USD", GAAP));
+        assertThat(requestedModules()).containsExactly("earningsTrendGaap");
+        assertThat(aapl.epsTrend(GAAP))
+                .hasSize(4)
+                .allSatisfy(e -> assertThat(e.methodology()).isEqualTo(GAAP));
+        assertThat(aapl.epsRevisions(GAAP))
+                .hasSize(4)
+                .allSatisfy(e -> assertThat(e.methodology()).isEqualTo(GAAP));
+    }
+
+    @Test
+    void normalizedIsLabelledAsRequestedNotByDefaultMethodology() {
+        // earningsTrendNonGaap still says "defaultMethodology":"gaap"; yfinance labels it normalized
+        Ticker aapl = aaplEps();
+
+        assertThat(aapl.earningsEstimate(NORMALIZED))
+                .extracting(EarningsEstimate::avg, EarningsEstimate::methodology)
+                .startsWith(tuple(2.91638, NORMALIZED));
+        assertThat(requestedModules()).containsExactly("earningsTrendNonGaap");
+        assertThat(aapl.epsTrend(NORMALIZED).getFirst().current()).isEqualTo(2.91638);
+        assertThat(aapl.epsRevisions(NORMALIZED))
+                .allSatisfy(e -> assertThat(e.methodology()).isEqualTo(NORMALIZED));
+    }
+
+    @Test
+    void earningsHistoryPerMethodology() {
+        Ticker aapl = aaplEps();
+
+        assertThat(aapl.earningsHistory(GAAP).getLast())
+                .isEqualTo(new EarningsHistoryEntry(
+                        LocalDate.of(2026, 9, 30), "-1q", 1.98483, 2.1, 0.12, 0.058000002, "USD", GAAP));
+        assertThat(requestedModules()).containsExactly("earningsHistoryGaap");
+        assertThat(aapl.earningsHistory(NORMALIZED).getLast())
+                .extracting(EarningsHistoryEntry::epsEstimate, EarningsHistoryEntry::methodology)
+                .containsExactly(1.98854, NORMALIZED);
+        assertThat(requestedModules()).containsExactly("earningsHistoryNonGaap");
+    }
+
+    @Test
+    void methodologyIsRequired() {
+        Ticker aapl = yf.ticker("AAPL");
+
+        assertThatThrownBy(() -> aapl.earningsEstimate(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> aapl.earningsHistory(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> aapl.epsTrend(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> aapl.epsRevisions(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {"gaap, GAAP", "nongaap, NORMALIZED", "other, null"})
+    void defaultMethodologyLabel(String yahoo, @Nullable EpsMethodology expected) throws Exception {
+        JsonNode module = module(
+                "{\"defaultMethodology\":\"" + yahoo + "\",\"history\":[{\"quarter\":1790726400,\"epsActual\":1.0}]}");
+
+        assertThat(AnalystMapper.earningsHistory(module, null).getFirst().methodology())
+                .isEqualTo(expected);
+        // a requested methodology wins over Yahoo's label
+        assertThat(AnalystMapper.earningsHistory(module, GAAP).getFirst().methodology())
+                .isEqualTo(GAAP);
     }
 
     // ---- missing modules ----
@@ -256,11 +350,15 @@ class AnalystMapperTest {
         assertThat(AnalystMapper.recommendations(null)).isEmpty();
         assertThat(AnalystMapper.upgradesDowngrades(null)).isEmpty();
         assertThat(AnalystMapper.priceTargets(null)).isEmpty();
-        assertThat(AnalystMapper.earningsEstimate(null)).isEmpty();
+        assertThat(AnalystMapper.earningsEstimate(null, null)).isEmpty();
+        assertThat(AnalystMapper.earningsEstimate(null, GAAP)).isEmpty();
         assertThat(AnalystMapper.revenueEstimate(null)).isEmpty();
-        assertThat(AnalystMapper.epsTrend(null)).isEmpty();
-        assertThat(AnalystMapper.epsRevisions(null)).isEmpty();
-        assertThat(AnalystMapper.earningsHistory(null)).isEmpty();
+        assertThat(AnalystMapper.epsTrend(null, null)).isEmpty();
+        assertThat(AnalystMapper.epsTrend(null, GAAP)).isEmpty();
+        assertThat(AnalystMapper.epsRevisions(null, null)).isEmpty();
+        assertThat(AnalystMapper.epsRevisions(null, GAAP)).isEmpty();
+        assertThat(AnalystMapper.earningsHistory(null, null)).isEmpty();
+        assertThat(AnalystMapper.earningsHistory(null, GAAP)).isEmpty();
         assertThat(AnalystMapper.growthEstimates(Map.of())).isEmpty();
     }
 
@@ -275,10 +373,10 @@ class AnalystMapperTest {
                   {"period":"+5y","growth":0.1,"earningsEstimate":{"avg":5.0}}]}""");
 
         // entries without the sub-object (or an empty one) are skipped; +5y is past the first four
-        assertThat(AnalystMapper.earningsEstimate(trend))
+        assertThat(AnalystMapper.earningsEstimate(trend, null))
                 .containsExactly(
-                        new EarningsEstimate("0q", null, null, 1.0, null, null, null, null, null),
-                        new EarningsEstimate("+1y", null, null, 4.0, null, null, null, null, null));
+                        new EarningsEstimate("0q", null, null, 1.0, null, null, null, null, null, null),
+                        new EarningsEstimate("+1y", null, null, 4.0, null, null, null, null, null, null));
         // growth uses every entry; entries without any figure are dropped
         assertThat(AnalystMapper.growthEstimates(Map.of(QuoteSummaryModule.EARNINGS_TREND, trend)))
                 .containsExactly(new GrowthEstimate("+5y", 0.1, null, null, null));

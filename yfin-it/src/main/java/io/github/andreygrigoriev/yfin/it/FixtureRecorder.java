@@ -1,8 +1,10 @@
 package io.github.andreygrigoriev.yfin.it;
 
 import io.github.andreygrigoriev.yfin.Screener;
+import io.github.andreygrigoriev.yfin.Ticker;
 import io.github.andreygrigoriev.yfin.YFinance;
 import io.github.andreygrigoriev.yfin.internal.http.JdkTransport;
+import io.github.andreygrigoriev.yfin.model.EpsMethodology;
 import io.github.andreygrigoriev.yfin.request.CalendarRequest;
 import io.github.andreygrigoriev.yfin.request.EarningsCalendarRequest;
 import io.github.andreygrigoriev.yfin.request.Frequency;
@@ -81,6 +83,17 @@ public final class FixtureRecorder implements Transport {
                     "AAPL quoteSummary + quote (info)",
                     Map.of("quoteSummary", "quoteSummary", "quote", "quote"),
                     yf -> yf.ticker("AAPL").info()),
+            new FixtureCase(
+                    "aapl-eps",
+                    "AAPL earningsTrend and earningsHistory, GAAP then normalized",
+                    Map.of("quoteSummary", "quoteSummary/analysis"),
+                    yf -> {
+                        Ticker t = yf.ticker("AAPL");
+                        t.earningsEstimate(EpsMethodology.GAAP);
+                        t.earningsEstimate(EpsMethodology.NORMALIZED);
+                        t.earningsHistory(EpsMethodology.GAAP);
+                        t.earningsHistory(EpsMethodology.NORMALIZED);
+                    }),
             FixtureCase.of(
                     "quote",
                     "not-found",

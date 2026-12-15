@@ -15,6 +15,8 @@ import org.jspecify.annotations.Nullable;
  * @param downLast7Days revisions down in the last 7 days
  * @param downLast30Days revisions down in the last 30 days
  * @param currency currency of the estimates
+ * @param methodology EPS methodology of the figures: the one requested, else the ticker's default
+ *     as Yahoo reports it; {@code null} when Yahoo does not say
  */
 public record EpsRevisions(
         @Nullable String period,
@@ -23,4 +25,5 @@ public record EpsRevisions(
         @Nullable Long upLast30Days,
         @Nullable Long downLast7Days,
         @Nullable Long downLast30Days,
-        @Nullable String currency) {}
+        @Nullable String currency,
+        @Nullable EpsMethodology methodology) {}

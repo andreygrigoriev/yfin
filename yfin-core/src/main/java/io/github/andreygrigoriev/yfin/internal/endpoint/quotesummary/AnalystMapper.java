@@ -11,6 +11,7 @@ import static io.github.andreygrigoriev.yfin.internal.endpoint.quotesummary.Modu
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.andreygrigoriev.yfin.model.EarningsEstimate;
 import io.github.andreygrigoriev.yfin.model.EarningsHistoryEntry;
+import io.github.andreygrigoriev.yfin.model.EpsMethodology;
 import io.github.andreygrigoriev.yfin.model.EpsRevisions;
 import io.github.andreygrigoriev.yfin.model.EpsTrend;
 import io.github.andreygrigoriev.yfin.model.GrowthEstimate;
@@ -46,6 +47,42 @@ public final class AnalystMapper {
     private static final int PERIODIC_ROWS = 4;
 
     private AnalystMapper() {}
+
+    /**
+     * The {@code earningsTrend} module for {@code methodology}: {@code earningsTrendGaap}, {@code
+     * earningsTrendNonGaap}, or the plain module (the ticker's default) for {@code null}.
+     */
+    public static QuoteSummaryModule earningsTrendModule(@Nullable EpsMethodology methodology) {
+        return switch (methodology) {
+            case null -> QuoteSummaryModule.EARNINGS_TREND;
+            case GAAP -> QuoteSummaryModule.EARNINGS_TREND_GAAP;
+            case NORMALIZED -> QuoteSummaryModule.EARNINGS_TREND_NON_GAAP;
+        };
+    }
+
+    /** The {@code earningsHistory} module for {@code methodology}, as {@link #earningsTrendModule}. */
+    public static QuoteSummaryModule earningsHistoryModule(@Nullable EpsMethodology methodology) {
+        return switch (methodology) {
+            case null -> QuoteSummaryModule.EARNINGS_HISTORY;
+            case GAAP -> QuoteSummaryModule.EARNINGS_HISTORY_GAAP;
+            case NORMALIZED -> QuoteSummaryModule.EARNINGS_HISTORY_NON_GAAP;
+        };
+    }
+
+    /**
+     * yfinance's {@code _eps_methodology_label}: the requested methodology, else the one Yahoo's
+     * {@code defaultMethodology} names ({@code gaap} or {@code nongaap}); {@code null} if neither.
+     */
+    static @Nullable EpsMethodology methodology(@Nullable JsonNode module, @Nullable EpsMethodology requested) {
+        if (requested != null || module == null) {
+            return requested;
+        }
+        return switch (str(module, "defaultMethodology")) {
+            case "gaap" -> EpsMethodology.GAAP;
+            case "nongaap" -> EpsMethodology.NORMALIZED;
+            case null, default -> null;
+        };
+    }
 
     /** {@code recommendationTrend}. */
     public static List<Recommendation> recommendations(@Nullable JsonNode module) {
@@ -90,8 +127,13 @@ public final class AnalystMapper {
                 dbl(module, "targetMedianPrice")));
     }
 
-    /** {@code earningsTrend[].earningsEstimate}. */
-    public static List<EarningsEstimate> earningsEstimate(@Nullable JsonNode module) {
+    /**
+     * {@code earningsTrend[].earningsEstimate}; {@code requested} is the methodology {@code module}
+     * was fetched for, {@code null} for the plain module.
+     */
+    public static List<EarningsEstimate> earningsEstimate(
+            @Nullable JsonNode module, @Nullable EpsMethodology requested) {
+        EpsMethodology methodology = methodology(module, requested);
         return periodic(
                 module,
                 "earningsEstimate",
@@ -104,7 +146,8 @@ public final class AnalystMapper {
                         dbl(o, "high"),
                         dbl(o, "yearAgoEps"),
                         dbl(o, "growth"),
-                        str(o, "earningsCurrency")));
+                        str(o, "earningsCurrency"),
+                        methodology));
     }
 
     /** {@code earningsTrend[].revenueEstimate}. */
@@ -124,8 +167,9 @@ public final class AnalystMapper {
                         str(o, "revenueCurrency")));
     }
 
-    /** {@code earningsTrend[].epsTrend}. */
-    public static List<EpsTrend> epsTrend(@Nullable JsonNode module) {
+    /** {@code earningsTrend[].epsTrend}; {@code requested} as in {@link #earningsEstimate}. */
+    public static List<EpsTrend> epsTrend(@Nullable JsonNode module, @Nullable EpsMethodology requested) {
+        EpsMethodology methodology = methodology(module, requested);
         return periodic(
                 module,
                 "epsTrend",
@@ -137,11 +181,16 @@ public final class AnalystMapper {
                         dbl(o, "30daysAgo"),
                         dbl(o, "60daysAgo"),
                         dbl(o, "90daysAgo"),
-                        str(o, "epsTrendCurrency")));
+                        str(o, "epsTrendCurrency"),
+                        methodology));
     }
 
-    /** {@code earningsTrend[].epsRevisions}. Yahoo spells the field names inconsistently. */
-    public static List<EpsRevisions> epsRevisions(@Nullable JsonNode module) {
+    /**
+     * {@code earningsTrend[].epsRevisions}; {@code requested} as in {@link #earningsEstimate}. Yahoo
+     * spells the field names inconsistently.
+     */
+    public static List<EpsRevisions> epsRevisions(@Nullable JsonNode module, @Nullable EpsMethodology requested) {
+        EpsMethodology methodology = methodology(module, requested);
         return periodic(
                 module,
                 "epsRevisions",
@@ -152,11 +201,17 @@ public final class AnalystMapper {
                         lng(o, "upLast30days"),
                         lng(o, "downLast7Days"),
                         lng(o, "downLast30days"),
-                        str(o, "epsRevisionsCurrency")));
+                        str(o, "epsRevisionsCurrency"),
+                        methodology));
     }
 
-    /** {@code earningsHistory}, oldest quarter first, as Yahoo sends it. */
-    public static List<EarningsHistoryEntry> earningsHistory(@Nullable JsonNode module) {
+    /**
+     * {@code earningsHistory}, oldest quarter first, as Yahoo sends it; {@code requested} as in
+     * {@link #earningsEstimate}.
+     */
+    public static List<EarningsHistoryEntry> earningsHistory(
+            @Nullable JsonNode module, @Nullable EpsMethodology requested) {
+        EpsMethodology methodology = methodology(module, requested);
         return list(
                 module,
                 "history",
@@ -167,7 +222,8 @@ public final class AnalystMapper {
                         dbl(o, "epsActual"),
                         dbl(o, "epsDifference"),
                         dbl(o, "surprisePercent"),
-                        str(o, "currency")));
+                        str(o, "currency"),
+                        methodology));
     }
 
     /**
