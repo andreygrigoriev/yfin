@@ -37,7 +37,7 @@ class PriceRepairTest {
     private final List<Interval> fetched = new ArrayList<>();
 
     private RepairContext withFinerData() {
-        RepairContext.FinerHistory finer = (sub, start, end, prepost, outer) -> {
+        RepairContext.FinerHistory finer = (sub, start, end, prepost, repair, outer) -> {
             fetched.add(sub);
             int[] rows = IntStream.range(0, daily.size())
                     .filter(i -> {
@@ -159,7 +159,7 @@ class PriceRepairTest {
                 "USD",
                 null,
                 CLOCK,
-                (s, a, b, p, o) -> {
+                (s, a, b, p, r, o) -> {
                     throw failure;
                 },
                 null);
@@ -173,7 +173,7 @@ class PriceRepairTest {
                 "USD",
                 null,
                 CLOCK,
-                (s, a, b, p, o) -> {
+                (s, a, b, p, r, o) -> {
                     throw new AssertionError("no fetch expected");
                 },
                 Interval.ONE_WEEK);
@@ -274,7 +274,7 @@ class PriceRepairTest {
             hourly.set(c, 10, Double.NaN);
         }
         hourly.set(Col.VOLUME, 10, 0);
-        RepairContext.FinerHistory finer = (sub, start, end, prepost, outer) -> {
+        RepairContext.FinerHistory finer = (sub, start, end, prepost, repair, outer) -> {
             fetched.add(sub);
             return new Frame(new ZonedDateTime[0], false);
         };

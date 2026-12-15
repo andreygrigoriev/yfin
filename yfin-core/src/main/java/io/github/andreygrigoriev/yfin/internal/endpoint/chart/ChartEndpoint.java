@@ -108,7 +108,7 @@ public final class ChartEndpoint {
         HistoryMetadata meta = ChartMapper.metadata(dto.meta(), symbol);
         String currency = meta.currency() == null ? "" : meta.currency();
         ZoneId zone = meta.exchangeZone();
-        RepairContext.FinerHistory finer = (sub, start, end, prepost, outer) -> {
+        RepairContext.FinerHistory finer = (sub, start, end, prepost, repair, outer) -> {
             HistoryRequest fine = HistoryRequest.builder()
                     .start(start)
                     .end(end)
@@ -116,9 +116,9 @@ public final class ChartEndpoint {
                     .prepost(prepost)
                     .autoAdjust(false)
                     .actions(true)
-                    .repair(true)
+                    .repair(repair)
                     .build();
-            PriceHistory h = repairedHistory(symbol, fine, outer);
+            PriceHistory h = repair ? repairedHistory(symbol, fine, outer) : history(symbol, fine);
             boolean funds = ChartMapper.hasCapitalGains(h.metadata().instrumentType());
             return PriceRepair.frameOf(h.bars(), h.dividends(), h.splits(), h.capitalGains(), funds, sub);
         };
