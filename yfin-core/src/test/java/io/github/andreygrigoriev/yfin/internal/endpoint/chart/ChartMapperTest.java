@@ -464,15 +464,34 @@ class ChartMapperTest {
     }
 
     @Test
+    void weeklyLiveBarAfterMondayHolidayStaysInItsWeek() {
+        // 2026-01-19 is a US holiday, so the week's bar is labelled Tuesday 20th; Monday 26th's live
+        // bar is under 7 days later but in the next week
+        ZonedDateTime tuesday = LocalDate.of(2026, 1, 20).atStartOfDay(NEW_YORK);
+        var weekBar = new Bar(tuesday, 10, 12, 9, 11, 11, 100);
+        var live = new Bar(tuesday.plusDays(6), 11, 13, 8, 12, 12, 20);
+
+        assertThat(ChartMapper.mergeLiveBar(List.of(weekBar, live), Interval.ONE_WEEK, false))
+                .containsExactly(weekBar, live);
+    }
+
+    @Test
     void sameIntervalRules() {
         ZonedDateTime jan = LocalDate.of(2026, 1, 15).atStartOfDay(ZoneOffset.UTC);
         assertThat(ChartMapper.sameInterval(jan, jan.plusDays(10), Interval.ONE_MONTH))
                 .isTrue();
         assertThat(ChartMapper.sameInterval(jan, jan.plusDays(20), Interval.ONE_MONTH))
                 .isFalse();
-        assertThat(ChartMapper.sameInterval(jan, jan.plusDays(6), Interval.ONE_WEEK))
+        ZonedDateTime monday = LocalDate.of(2026, 1, 12).atStartOfDay(ZoneOffset.UTC);
+        assertThat(ChartMapper.sameInterval(monday, monday.plusDays(6), Interval.ONE_WEEK))
                 .isTrue();
-        assertThat(ChartMapper.sameInterval(jan, jan.plusDays(7), Interval.ONE_WEEK))
+        assertThat(ChartMapper.sameInterval(monday, monday.plusDays(7), Interval.ONE_WEEK))
+                .isFalse();
+        assertThat(ChartMapper.sameInterval(jan, jan.plusDays(6), Interval.ONE_WEEK))
+                .as("Thursday to the next Wednesday")
+                .isFalse();
+        assertThat(ChartMapper.sameInterval(monday.plusDays(2), monday, Interval.ONE_WEEK))
+                .as("earlier second bar")
                 .isFalse();
         ZonedDateTime quarter = LocalDate.of(2026, 1, 1).atStartOfDay(ZoneOffset.UTC);
         assertThat(ChartMapper.sameInterval(quarter, quarter.plusMonths(2), Interval.THREE_MONTHS))
