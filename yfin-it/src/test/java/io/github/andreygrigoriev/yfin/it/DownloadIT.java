@@ -48,6 +48,18 @@ class DownloadIT {
     }
 
     @Test
+    void tickersGroupInfoAndCalendar() {
+        var group = yf.tickers("AAPL", "MSFT", "SPY");
+
+        assertThat(group.info())
+                .containsOnlyKeys("AAPL", "MSFT", "SPY")
+                .allSatisfy((symbol, info) -> assertThat(info.symbol()).isEqualTo(symbol));
+        var calendars = group.calendar();
+        assertThat(calendars).containsOnlyKeys("AAPL", "MSFT", "SPY");
+        assertThat(calendars.get("AAPL")).isPresent();
+    }
+
+    @Test
     void failureCarriesPartialResults() {
         assertThatThrownBy(() -> yf.download(List.of("AAPL", "NOSUCHSYMBOLXYZ"), HistoryRequest.of(Period.FIVE_DAYS)))
                 .isInstanceOfSatisfying(YFDownloadException.class, e -> {
