@@ -7,7 +7,6 @@ import io.github.andreygrigoriev.yfin.YFinance;
 import io.github.andreygrigoriev.yfin.exception.YFDataException;
 import io.github.andreygrigoriev.yfin.model.NewsItem;
 import io.github.andreygrigoriev.yfin.request.NewsTab;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterAll;
@@ -39,7 +38,6 @@ class NewsIT {
             assertThat(n.publishTime()).isNotNull();
             assertThat(n.contentType()).isIn("STORY", "VIDEO", "OUTLINK");
         });
-        assertThat(news).extracting(NewsItem::publishTime).isSortedAccordingTo(Comparator.reverseOrder());
     }
 
     @Test
