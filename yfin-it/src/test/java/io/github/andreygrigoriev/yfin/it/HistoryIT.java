@@ -39,10 +39,16 @@ class HistoryIT {
         assertThat(h.bars()).hasSizeBetween(15, 25);
         for (Bar b : h.bars()) {
             assertThat(b.time().getZone()).isEqualTo(h.exchangeZone());
+            assertThat(b.volume()).as("%s", b).isNotNegative();
+        }
+        // Yahoo sometimes serves a daily row without prices; history() keeps it if it has a volume
+        assertThat(h.bars().stream().filter(HistoryIT::hasMissingPrice).toList())
+                .as("bars with missing prices")
+                .hasSizeLessThanOrEqualTo(1);
+        assertThat(h.bars()).filteredOn(b -> !hasMissingPrice(b)).allSatisfy(b -> {
             assertThat(b.high()).isGreaterThanOrEqualTo(b.low());
             assertThat(b.close()).isPositive();
-            assertThat(b.volume()).isNotNegative();
-        }
+        });
         assertThat(h.bars()).isSortedAccordingTo((a, b) -> a.time().compareTo(b.time()));
     }
 
@@ -98,5 +104,9 @@ class HistoryIT {
     void unknownSymbolIsNotFound() {
         assertThatThrownBy(() -> yf.ticker("NOSUCHSYMBOLXYZ").history(Period.ONE_MONTH))
                 .isInstanceOf(YFSymbolNotFoundException.class);
+    }
+
+    private static boolean hasMissingPrice(Bar b) {
+        return Double.isNaN(b.open()) || Double.isNaN(b.high()) || Double.isNaN(b.low()) || Double.isNaN(b.close());
     }
 }
